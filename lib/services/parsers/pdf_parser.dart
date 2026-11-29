@@ -33,8 +33,7 @@ class PdfParser implements BookFormatParser {
     try {
       final document = await PdfDocument.openFile(filePath);
       try {
-        final fileName = filePath.split('/').last.split('\\').last;
-        final title = fileName.substring(0, fileName.lastIndexOf('.'));
+        final title = bookTitleFromFilePath(filePath);
 
         final chapters = await _readChapters(document);
         _log.d('PdfParser', '检测到 ${chapters.length} 个章节');
@@ -61,8 +60,7 @@ class PdfParser implements BookFormatParser {
     try {
       final document = await PdfDocument.openFile(filePath);
       try {
-        final fileName = filePath.split('/').last.split('\\').last;
-        final title = fileName.substring(0, fileName.lastIndexOf('.'));
+        final title = bookTitleFromFilePath(filePath);
 
         // 只渲染封面，跳过逐页文本提取（章节检测在打开书籍时懒加载）
         final coverPath = await _extractCover(document, bookId);
@@ -115,30 +113,30 @@ class PdfParser implements BookFormatParser {
 
     try {
       final document = await PdfDocument.openFile(filePath);
-
-      final startPage = chapter.location.startPage;
-      final endPage = chapter.location.endPage;
-
-      if (startPage == null || endPage == null) {
-        await document.dispose();
-        _log.w('PdfParser', '章节缺少页面范围信息: ${chapter.title}');
-        return chapter;
-      }
-
       final buffer = StringBuffer();
-      for (int pageNum = startPage;
-          pageNum <= endPage && pageNum <= document.pages.length;
-          pageNum++) {
-        final page = document.pages[pageNum - 1];
-        final pageText = await page.loadText();
+      try {
+        final startPage = chapter.location.startPage;
+        final endPage = chapter.location.endPage;
 
-        if (buffer.isNotEmpty) {
-          buffer.write('\n\n');
+        if (startPage == null || endPage == null) {
+          _log.w('PdfParser', '章节缺少页面范围信息: ${chapter.title}');
+          return chapter;
         }
-        buffer.write(pageText?.fullText ?? '');
-      }
 
-      await document.dispose();
+        for (int pageNum = startPage;
+            pageNum <= endPage && pageNum <= document.pages.length;
+            pageNum++) {
+          final page = document.pages[pageNum - 1];
+          final pageText = await page.loadText();
+
+          if (buffer.isNotEmpty) {
+            buffer.write('\n\n');
+          }
+          buffer.write(pageText?.fullText ?? '');
+        }
+      } finally {
+        await document.dispose();
+      }
 
       final plainText = buffer.toString().trim();
 
@@ -168,7 +166,8 @@ class PdfParser implements BookFormatParser {
 
   /// 获取顶层章节的完整内容
   ///
-  /// PDF 章节均为第一级（level==0），无子章节，直接返回该章节内容。
+  /// PDF 顶层章节的页码范围已覆盖其子章节（结束页到下一个同级/更高级书签前），
+  /// 因此直接返回该章节内容即可。
   @override
   Future<RenderedContent?> getChapterContentMerged(
       String filePath, Chapter chapter, List<Chapter> allChapters) async {
@@ -426,10 +425,8 @@ class PdfParser implements BookFormatParser {
 
       final pngBytes = Uint8List.fromList(img.encodePng(image));
 
-      final coverPath = await StorageConfig.getCoverSavePath(bookId, 'png');
-      final coverFile = File(coverPath);
-
-      await coverFile.writeAsBytes(pngBytes);
+      final coverPath =
+          await StorageConfig.saveCover(bookId, pngBytes, 'png');
 
       pdfImage.dispose();
 

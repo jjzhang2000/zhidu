@@ -443,7 +443,8 @@ SummaryService.getChapterAbbreviation()
 │  - filePath: String        - level: int                           │
 │  - format: BookFormat      - htmlContent: String?                 │
 │  - totalChapters: int      - objectiveSummary: String?            │
-│  - currentChapter: int                                            │
+│  - lastChapterIndex: int   （-1 = 开头页）                         │
+│  - lastPageIndex: int                                             │
 │  - readingProgress: double                                        │
 │  - addedAt: DateTime                                              │
 │  - lastReadAt: DateTime?                                          │
@@ -458,6 +459,9 @@ SummaryService.getChapterAbbreviation()
 │                                                                    │
 │  BookMetadata (定义在 book_format_parser.dart)                    │
 │  - title / author / totalChapters / coverPath? / language?        │
+│                                                                    │
+│  ReaderTypography (定义在 reader_typography.dart)                  │
+│  - fontSize / lineHeight / paragraphSpacing（null = 书未定义）      │
 │                                                                    │
 │  RenderedContent (定义在 rendered_content.dart)                    │
 │  - html: String                                                    │
@@ -513,6 +517,7 @@ SummaryService.getChapterAbbreviation()
 │                                                   + getChapterSummaryPath()│
 │                                                   + getChapterTranslationPath()│
 │                                                   + getCoverSavePath()│
+│                                                   + saveCover()      │
 │                                                                  │
 │  LibraryImportService                                             │
 │  ────────────────────                                             │
@@ -528,18 +533,22 @@ SummaryService.getChapterAbbreviation()
 │                    PARSERS (格式解析器)                             │
 ├──────────────────────────────────────────────────────────────────┤
 │                                                                  │
-│  <<interface>>               EpubParser        PdfParser         │
-│  BookFormatParser            ──────────        ─────────         │
-│  ────────────────            + parseMetadata() + parseMetadata() │
-│  + parseMetadata()           + extractBasicMetadata()            │
-│  + extractBasicMetadata()    + getChapters()   + extractBasicMetadata()│
-│  + getChapters()             + getChapterContent()               │
-│  + getChapterContent()       + getChapterContentMerged()         │
-│  + getChapterContentMerged() + getOpeningContent()               │
-│  + getOpeningContent()                        + getChapters()    │
-│                                    + getChapterContent()         │
-│                                    + getChapterContentMerged()   │
-│                                    + getOpeningContent()         │
+│  <<interface>>               EpubParser              PdfParser        │
+│  BookFormatParser            ──────────              ─────────        │
+│  ────────────────            + parseMetadata()       + parseMetadata()│
+│  + parseMetadata()           + extractBasicMetadata()+ extractBasicMetadata()│
+│  + extractBasicMetadata()    + getChapters()         + getChapters() │
+│  + getChapters()             + getChapterContent()   + getChapterContent()│
+│  + getChapterContent()       + getChapterContentMerged()             │
+│  + getChapterContentMerged() + getOpeningContent()   + getOpeningContent()│
+│  + getOpeningContent()       + getAnchorText()       + getAnchorText()│
+│  + getAnchorText()           + getReaderTypography() + getReaderTypography()│
+│  + getReaderTypography()                             （PDF 返回 null）  │
+│                                                                  │
+│  共享工具：bookTitleFromFilePath()（文件名 → 书名，EPUB/PDF 统一）    │
+│  EpubParser 私有复用：_findArchiveFile / _findOpfFile / NCX 解析      │
+│  StorageConfig.saveCover()：解析器封面写盘统一入口                    │
+│                                                                  │
 │  返回 RenderedContent? 的接口:                                     │
 │   getChapterContentMerged / getOpeningContent                    │
 │                                                                  │
@@ -598,6 +607,7 @@ SummaryService.getChapterAbbreviation()
 
 | 日期 | 更新内容 |
 |------|----------|
+| 2026-11-29 | 解析器重复抽取与注释规整 — ①`BookFormatParser` 所在文件新增 `bookTitleFromFilePath()`（去扩展名并把 `_`/`-` 转空格），EPUB/PDF 原两套书名推导统一（PDF 原实现无扩展名时会抛错）；②`EpubParser` 新增 `_findArchiveFile()` 合并原先三套 archive 匹配规则（`_findHtmlFile`、合并章节内联匹配、`_getChapterHtmlFromArchive` 的 8 条件），新增 `_findOpfFile()` 合并 `_parseOpfFile`/`_getSpineHtmlHrefs`/`_readUniqueIdentifier` 三处 OPF 查找，`_parseNavigationFile()` 的 NCX 分支改为复用 `_extractChapterInfosFromNcxArchive()`；③`StorageConfig.saveCover(bookId, bytes, extension)` 合并 EPUB 两处、PDF 一处封面写盘；④修复真实缺陷：PDF `getChapterContent()` 异常路径不释放文档（改内层 try/finally）、EPUB spine `idRef` 为空时 `contains('')` 恒真导致所有 spine 项映射到首个文件；⑤纠正 PDF `getChapterContentMerged` 「PDF 无子章节」的过时注释（书签大纲会产生子章节，顶层页码已覆盖）；`flutter analyze lib` 无告警、472 个测试通过 |
 | 2026-11-29 | PDF 分层阅读改造 — ①`PdfParser._readChapters()` 优先用书签大纲生成章节（`document.loadOutline()` → `chaptersFromOutline()`：多级、同层同页去重、无 dest 节点保留并提升子节点、顶级章节 endPage=下一顶级-1、子章节 endPage=下一个更深或同级节点-1），无大纲回退文本探测（`chaptersFromPageTexts()`：页首 6 行 5 条正则、扫描版/单页退化为单章「全文」、前置章节占 1 页起、区间严格不重叠）；②新增 `lib/widgets/pdf_reading_view.dart`：`PdfReadingController`（1 基全书页码、`jumpToPage` 未就绪挂起、`update` 通知）与 `PdfReadingView`（`AutomaticKeepAliveClientMixin`，文档只打开一次，`quantizedPdfPageSize()` 整页 contain + 5% 量化，PageView 按全书页码翻页，方向键 / 滚轮（180ms 节流）/ `ClampingScrollPhysics` + 12px 越界，底部「当前页 / 总页数」）；③`ChapterScreen` PDF 分支：`_initializePdf`/`_loadPdfChapters`/`_syncPdfChapter`/`_onPdfPageChanged`/`_jumpToPdfChapter`/`_ensureTextContent`（译文 Tab 先按当前页所属章节提取文本），保存位置与进度改按全书页码（`pdfReadingPositionFor`/`pdfReadingProgress`），删除 `PdfDocumentViewBuilder` 与底部 `<` `>`；④修复点击翻页失效：此前按整个视图宽度三等分，而页面整页 contain 居中后宽度仅约视图 1/3、几乎全落在中间死区；改为 `pdfPageHorizontalSpan()` 计算页面实际显示范围 + `pdfClickTurnDelta()` 按页面左/右 1/3 翻页、页面外留白按所在侧处理（仍用原始指针 down/up + `kTouchSlop` 判点击）；⑤`BookScreen` PDF 续读按全书页码恢复、子章节按自身 startPage 定位；新增 `pdf_parser_outline_test`、`pdf_reading_view_test`，472 个测试通过 |
 | 2026-11-28 | 目录图片项通用插入为独立页 — `EpubParser._readChapters()` 用 `_injectImageTocEntries()` 扫描目录页（首个顶层章节 HTML），把指向图片的目录项注入为 level 0 合成章节，位置在「前一个可匹配章节之后、无则最前」，即上一项末页与下一项首页之间；`getChapterContent(Merged)` 对图片章节返回 `_renderImageChapterPage()` 单图页（带 `data-zhidu-image-page` 标记）；分页层用 `isImagePageBlocks()/imagePageResult()` 显式认定「1 图片条目 = 1 页」并跳过测量（`BookPaginator._finishImagePage()`、`PagedReaderController` 短路），与图片像素尺寸无关，避免页码/顺序错乱；`PagedReadingView._buildPageContent()` 识别图片页标记并以 `Image.memory(fit:contain)` 等比填充整页；图片即普通章节，参与分页/翻页/页码/目录跳转；`getOpeningContent()` 界定前置页时跳过图片章节（改用首个 HTML 章节比较 spine，避免整本书被当成开头页导致重复），新增首项/中间项注入、封面跳图页、目录首项为图片时返回 null 用例，438 个测试通过 |
 | 2026-11-28 | 修复目录章节重复出现 — `EpubParser.getOpeningContent()`：当 spine 首文件即第一个章节（无真正前置页）时返回 `null`（此前回退把首文件当作开头页、并按 `frontMatter` 缩小字号，导致第一章首页向前翻回到重复目录）；`BookScreen` 自动回退第一章，`BookPaginator` 对 index=-1 的 null 结果跳过不占页码；解析器用例改为断言返回 null |

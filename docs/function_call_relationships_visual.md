@@ -453,6 +453,8 @@ classDiagram
         +getChapterContent(filePath, chapter) Chapter
         +getChapterContentMerged(filePath, chapter, chapters) RenderedContent?
         +getOpeningContent(filePath) RenderedContent?
+        +getAnchorText(filePath, chapter, anchor) String?
+        +getReaderTypography(filePath) ReaderTypography?
     }
 
     class EpubParser {
@@ -462,6 +464,10 @@ classDiagram
         +getChapterContent()
         +getChapterContentMerged()
         +getOpeningContent()
+        +getAnchorText()
+        +getReaderTypography()
+        -_findArchiveFile(archive, href)
+        -_findOpfFile(archive)
     }
 
     class EpubCssEngine {
@@ -475,6 +481,13 @@ classDiagram
         +getChapterContent()
         +getChapterContentMerged()
         +getOpeningContent()
+        +getAnchorText() null
+        +getReaderTypography() null
+    }
+
+    class ParserHelpers {
+        <<shared>>
+        +bookTitleFromFilePath(filePath) String
     }
 
     class RenderedContent {
@@ -499,6 +512,8 @@ classDiagram
     FormatRegistry --> EpubParser : creates
     FormatRegistry --> PdfParser : creates
     EpubParser --> EpubCssEngine : uses
+    EpubParser ..> ParserHelpers : uses
+    PdfParser ..> ParserHelpers : uses
     EpubCssEngine --> RenderedContent : returns
 ```
 
@@ -521,7 +536,8 @@ erDiagram
         string filePath
         BookFormat format
         int totalChapters
-        int currentChapter
+        int lastChapterIndex
+        int lastPageIndex
         double readingProgress
         datetime addedAt
         datetime lastReadAt

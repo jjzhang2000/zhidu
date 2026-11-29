@@ -1,6 +1,14 @@
+import 'package:path/path.dart' as p;
+
 import '../../models/chapter.dart';
 import '../../models/reader_typography.dart';
 import 'rendered_content.dart';
+
+/// 由文件路径推导书籍标题：去掉扩展名，把下划线/连字符换成空格
+String bookTitleFromFilePath(String filePath) => p
+    .basenameWithoutExtension(filePath)
+    .replaceAll('_', ' ')
+    .replaceAll('-', ' ');
 
 /// 书籍元数据解析结果（parseMetadata 返回值）
 ///
@@ -30,9 +38,9 @@ class BookMetadata {
 /// 实现类：EpubParser / PdfParser
 /// 调用方：FormatRegistry、BookService（parseMetadata）、BookScreen、ChapterScreen、SummaryService（getChapters/getChapterContent）
 abstract class BookFormatParser {
-  /// 解析书籍元数据（轻量导入阶段）
+  /// 解析书籍元数据（导入/打开书籍时）
   ///
-  /// 提取标题、作者、封面、章节数等基本信息，不读取章节内容。
+  /// 提取标题、作者、封面、章节数等基本信息，不读取章节正文。
   ///
   /// [filePath] 文件本地路径
   /// [bookId] 书籍唯一标识符（用于封面保存路径）
@@ -54,7 +62,8 @@ abstract class BookFormatParser {
   /// 获取顶层章节的完整内容（包含其下所有子章节，以第一级章节为边界）
   ///
   /// EPUB 等多级目录格式需覆盖此方法，将顶层章节（level==0）与其后连续的
-  /// 子章节合并为一段完整内容；无子章节的格式（如 PDF）直接返回该章节内容。
+  /// 子章节合并为一段完整内容；PDF 按页码范围组织，顶层章节的范围已覆盖子章节，
+  /// 直接返回该章节内容即可。
   Future<RenderedContent?> getChapterContentMerged(
       String filePath, Chapter chapter, List<Chapter> allChapters);
 
@@ -67,8 +76,8 @@ abstract class BookFormatParser {
   /// 获取书籍开头（前置页）的 HTML 内容
   ///
   /// 用于「阅读」按钮从书籍开头开始阅读。EPUB 合并首个 spine 文档到第一个
-  /// 顶层章节之前的所有文档（封面/版权页/目录等）；无前置页的格式（如 PDF）
-  /// 返回 null，由调用方按页码从第 1 页开始。
+  /// 顶层章节之前的所有文档（封面/版权页/目录等）；没有前置页时（包括 PDF
+  /// 这类按页码阅读的格式）返回 null，由调用方从第一章 / 第 1 页开始。
   Future<RenderedContent?> getOpeningContent(String filePath);
 
   /// 读取章节文件中指定 id 锚点元素的可见文本

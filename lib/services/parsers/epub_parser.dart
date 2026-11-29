@@ -20,8 +20,8 @@ import '../storage_config.dart';
 /// EPUB 格式解析器
 ///
 /// 章节提取优先级：NCX 导航 → content.html（spine 顺序）→ archive NCX → 扁平文件列表
-/// 章节内容提取：archive 直读 href → epub_plus 按 index 回退
-/// 元数据解析：EpubReader → archive 回退（container.xml + OPF + 导航文件）
+/// 章节内容：archive 直读 href → epub_plus 按 index 回退；目录项指向独立图片时生成单图页
+/// 元数据：EpubReader → archive 回退（container.xml + OPF + 导航文件）
 class EpubParser implements BookFormatParser {
   final LogService _log = LogService();
 
@@ -83,7 +83,7 @@ class EpubParser implements BookFormatParser {
       }
 
       if (title == null || title.isEmpty) {
-        title = _extractTitleFromPath(filePath);
+        title = bookTitleFromFilePath(filePath);
       }
       if (author == null || author.isEmpty) {
         author = '未知作者';
@@ -131,7 +131,7 @@ class EpubParser implements BookFormatParser {
 
       return BookMetadata(
         title: (title == null || title.isEmpty)
-            ? _extractTitleFromPath(filePath)
+            ? bookTitleFromFilePath(filePath)
             : title,
         author: (author == null || author.isEmpty) ? '未知作者' : author,
         totalChapters: 0,
@@ -212,23 +212,18 @@ class EpubParser implements BookFormatParser {
     return count;
   }
 
-  /// 从文件路径提取书籍标题（回退方案）
-  String _extractTitleFromPath(String filePath) {
-    final fileName = p.basenameWithoutExtension(filePath);
-    return fileName.replaceAll('_', ' ').replaceAll('-', ' ');
+  /// 在 archive 中查找 OPF 包文件（每本书通常只有一个）
+  ArchiveFile? _findOpfFile(Archive archive) {
+    for (final file in archive.files) {
+      if (file.name.toLowerCase().endsWith('.opf')) return file;
+    }
+    return null;
   }
 
-  /// 解析 OPF 包文件，提取标题、作者、语言（archive 回退方案）
+  /// 解析 OPF 包文件，提取标题、作者、语言等元数据（archive 回退方案）
   Map<String, String?>? _parseOpfFile(Archive archive) {
     try {
-      ArchiveFile? opfFile;
-      for (final file in archive.files) {
-        if (file.name.toLowerCase().endsWith('.opf')) {
-          opfFile = file;
-          break;
-        }
-      }
-
+      final opfFile = _findOpfFile(archive);
       if (opfFile == null) {
         return null;
       }
@@ -283,81 +278,54 @@ class EpubParser implements BookFormatParser {
   /// 解析导航文件（NCX 或 NAV），提取章节标题列表（archive 回退方案）
   List<String> _parseNavigationFile(Archive archive) {
     try {
-      ArchiveFile? navFile;
-      String? navFileType;
+      // NCX 结构与章节列表共用同一套解析，避免重复实现
+      final ncxChapters = _extractChapterInfosFromNcxArchive(archive);
+      if (ncxChapters.isNotEmpty) {
+        return ncxChapters.map((chapter) => chapter.title).toList();
+      }
 
+      ArchiveFile? navFile;
       for (final file in archive.files) {
         final name = file.name.toLowerCase();
-        if (name.endsWith('.ncx')) {
+        if (name.contains('nav') &&
+            (name.endsWith('.html') || name.endsWith('.xhtml'))) {
           navFile = file;
-          navFileType = 'ncx';
           break;
         }
       }
-
-      if (navFile == null) {
-        for (final file in archive.files) {
-          final name = file.name.toLowerCase();
-          if ((name.contains('nav.') && name.endsWith('.html')) ||
-              name.endsWith('.xhtml')) {
-            if (name.contains('nav')) {
-              navFile = file;
-              navFileType = 'nav';
-              break;
-            }
-          }
-        }
-      }
-
-      if (navFile == null) {
-        return [];
-      }
+      if (navFile == null) return [];
 
       final content = utf8.decode(navFile.content as List<int>);
       final chapters = <String>[];
 
-      if (navFileType == 'ncx') {
-        final document = XmlDocument.parse(content);
-        final navPoints = document.findAllElements('navPoint');
+      final h1Pattern =
+          RegExp(r'<h[1-6][^>]*>(.*?)</h[1-6]>', caseSensitive: false);
+      final liPattern = RegExp(r'<li[^>]*>(.*?)</li>', caseSensitive: false);
+      final aPattern = RegExp(r'<a[^>]*>(.*?)</a>', caseSensitive: false);
 
-        for (final navPoint in navPoints) {
-          final textElements = navPoint.findElements('text');
-          if (textElements.isNotEmpty) {
-            final text = textElements.first.innerText.trim();
-            if (text.isNotEmpty) {
-              chapters.add(text);
-            }
+      final liMatches = liPattern.allMatches(content);
+      for (final match in liMatches) {
+        final liContent = match.group(1) ?? '';
+        final aMatch = aPattern.firstMatch(liContent);
+        if (aMatch != null) {
+          final text = _extractTextFromHtml(aMatch.group(1) ?? '').trim();
+          if (text.isNotEmpty) {
+            chapters.add(text);
+          }
+        } else {
+          final text = _extractTextFromHtml(liContent).trim();
+          if (text.isNotEmpty) {
+            chapters.add(text);
           }
         }
-      } else {
-        final h1Pattern = RegExp(r'<h[1-6][^>]*>(.*?)</h[1-6]>', caseSensitive: false);
-        final liPattern = RegExp(r'<li[^>]*>(.*?)</li>', caseSensitive: false);
-        final aPattern = RegExp(r'<a[^>]*>(.*?)</a>', caseSensitive: false);
+      }
 
-        final liMatches = liPattern.allMatches(content);
-        for (final match in liMatches) {
-          final liContent = match.group(1) ?? '';
-          final aMatch = aPattern.firstMatch(liContent);
-          if (aMatch != null) {
-            final text = _extractTextFromHtml(aMatch.group(1) ?? '').trim();
-            if (text.isNotEmpty) {
-              chapters.add(text);
-            }
-          } else {
-            final text = _extractTextFromHtml(liContent).trim();
-            if (text.isNotEmpty) {
-              chapters.add(text);
-            }
-          }
-        }
-
-        if (chapters.isEmpty) {
-          final hMatches = h1Pattern.allMatches(content);
-          for (final match in hMatches) {
-            final text = _extractTextFromHtml(match.group(1) ?? '').trim();
-            if (text.isNotEmpty) {
-              chapters.add(text);
-            }
+      if (chapters.isEmpty) {
+        final hMatches = h1Pattern.allMatches(content);
+        for (final match in hMatches) {
+          final text = _extractTextFromHtml(match.group(1) ?? '').trim();
+          if (text.isNotEmpty) {
+            chapters.add(text);
           }
         }
       }
@@ -400,12 +368,9 @@ class EpubParser implements BookFormatParser {
         coverImage ??= epubBook.content!.images.values.first;
 
         if (coverImage.content != null) {
-          final extension = coverImage.contentMimeType?.contains('png') == true ? 'png' : 'jpg';
-          final coverPath = await StorageConfig.getCoverSavePath(bookId, extension);
-
-          final coverOutputFile = File(coverPath);
-          await coverOutputFile.writeAsBytes(coverImage.content!);
-          return coverPath;
+          final extension =
+              coverImage.contentMimeType?.contains('png') == true ? 'png' : 'jpg';
+          return StorageConfig.saveCover(bookId, coverImage.content!, extension);
         }
       }
     } catch (e, _) {
@@ -465,13 +430,10 @@ class EpubParser implements BookFormatParser {
       }
 
       if (coverFile != null) {
-        final extension = coverFile.name.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
-
-        final coverPath = await StorageConfig.getCoverSavePath(bookId, extension);
-        final coverOutputFile = File(coverPath);
-        await coverOutputFile.writeAsBytes(coverFile.content as List<int>);
-
-        return coverPath;
+        final extension =
+            coverFile.name.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
+        return await StorageConfig.saveCover(
+            bookId, coverFile.content as List<int>, extension);
       }
     } catch (e) {
       _log.w('EpubParser', '从 archive 提取封面失败');
@@ -623,17 +585,7 @@ class EpubParser implements BookFormatParser {
       final anchor = parts.length > 1 ? parts[1] : null;
 
       // 定位 archive 中对应的文件
-      ArchiveFile? archiveFile;
-      final fileNameLower = fileName.toLowerCase();
-      for (final f in archive.files) {
-        final nameLower = f.name.toLowerCase();
-        if (nameLower == fileNameLower ||
-            nameLower.endsWith('/$fileNameLower') ||
-            nameLower.endsWith(fileNameLower)) {
-          archiveFile = f;
-          break;
-        }
-      }
+      final archiveFile = _findArchiveFile(archive, fileName);
       if (archiveFile == null) continue;
 
       final fullHtml = utf8.decode(archiveFile.content as List<int>);
@@ -708,7 +660,7 @@ class EpubParser implements BookFormatParser {
 
     final buffer = StringBuffer();
     for (final href in openingHrefs) {
-      final htmlFile = _findHtmlFile(archive, href);
+      final htmlFile = _findArchiveFile(archive, href);
       if (htmlFile == null) continue;
       buffer.writeln(
           _extractBodyHtml(utf8.decode(htmlFile.content as List<int>)));
@@ -728,7 +680,7 @@ class EpubParser implements BookFormatParser {
       if (!await file.exists()) return null;
       final bytes = await file.readAsBytes();
       final archive = ZipDecoder().decodeBytes(bytes);
-      final htmlFile = _findHtmlFile(archive, _stripAnchor(chapterHref));
+      final htmlFile = _findArchiveFile(archive, chapterHref);
       if (htmlFile == null) return null;
       final doc = html_parser.parse(utf8.decode(htmlFile.content as List<int>));
       final text = doc.getElementById(anchorId)?.text.trim();
@@ -780,7 +732,7 @@ class EpubParser implements BookFormatParser {
     try {
       final archive = ZipDecoder().decodeBytes(bytes);
       final tocHref = _stripAnchor(firstHref);
-      final tocFile = _findHtmlFile(archive, tocHref);
+      final tocFile = _findArchiveFile(archive, tocHref);
       if (tocFile == null) return infos;
 
       final doc = html_parser.parse(utf8.decode(tocFile.content as List<int>));
@@ -862,13 +814,7 @@ class EpubParser implements BookFormatParser {
   /// 解析 content.opf 的 spine，按阅读顺序返回所有内容文档（HTML/XHTML）的 href
   List<String> _getSpineHtmlHrefs(Archive archive) {
     try {
-      ArchiveFile? opfFile;
-      for (final f in archive.files) {
-        if (f.name.toLowerCase().endsWith('.opf')) {
-          opfFile = f;
-          break;
-        }
-      }
+      final opfFile = _findOpfFile(archive);
       if (opfFile == null) return const [];
 
       final document =
@@ -905,12 +851,22 @@ class EpubParser implements BookFormatParser {
     }
   }
 
-  /// 按 href 在 archive 中定位 HTML/XHTML 文件
-  ArchiveFile? _findHtmlFile(Archive archive, String href) {
-    final lower = href.toLowerCase();
+  /// 按 href 在 archive 中定位文件（忽略锚点/查询串/大小写，允许目录前缀差异）
+  ArchiveFile? _findArchiveFile(Archive archive, String href) {
+    var path = _stripAnchor(href);
+    final query = path.indexOf('?');
+    if (query >= 0) path = path.substring(0, query);
+    final target = path.toLowerCase();
+    if (target.isEmpty) return null;
+
+    final base = p.basename(target);
     for (final f in archive.files) {
-      final n = f.name.toLowerCase();
-      if (n == lower || n.endsWith('/$lower') || n.endsWith(lower)) {
+      final name = f.name.toLowerCase();
+      if (name == target ||
+          name.endsWith('/$target') ||
+          name.endsWith(target) ||
+          name == base ||
+          name.endsWith('/$base')) {
         return f;
       }
     }
@@ -1001,9 +957,11 @@ class EpubParser implements BookFormatParser {
     if (spineItems?.isNotEmpty == true) {
       for (final spineItem in spineItems!) {
         final idRef = spineItem.idRef;
+        // idRef 为空时 contains('') 恒真，会把所有 spine 项都映射到第一个文件
+        if (idRef == null || idRef.isEmpty) continue;
         for (final entry in htmlFiles.entries) {
           final fileName = entry.key;
-          if (fileName.toLowerCase().contains(idRef?.toLowerCase() ?? '')) {
+          if (fileName.toLowerCase().contains(idRef.toLowerCase())) {
             result.add(_ChapterInfoInternal(
               title: _extractTitleFromHtmlContent(entry.value.content ?? ''),
               href: fileName,
@@ -1152,45 +1110,28 @@ class EpubParser implements BookFormatParser {
       final hrefParts = href.split('#');
       final hrefWithoutAnchor = hrefParts[0];
       final anchor = hrefParts.length > 1 ? hrefParts[1] : null;
-      final hrefWithoutAnchorLower = hrefWithoutAnchor.toLowerCase();
 
       _log.d('EpubParser', '从 archive 提取章节：href=$href, anchor=$anchor');
 
-      for (final archiveFile in archive.files) {
-        final archiveName = archiveFile.name;
-        final archiveNameLower = archiveName.toLowerCase();
+      final archiveFile = _findArchiveFile(archive, href);
+      if (archiveFile != null) {
+        final fullHtml = utf8.decode(archiveFile.content as List<int>);
 
-        final isMatch = archiveName == hrefWithoutAnchor ||
-            archiveName.endsWith('/$hrefWithoutAnchor') ||
-            archiveNameLower == hrefWithoutAnchorLower ||
-            archiveNameLower.endsWith('/$hrefWithoutAnchorLower') ||
-            archiveName.endsWith(hrefWithoutAnchor) ||
-            archiveNameLower.endsWith(hrefWithoutAnchorLower) ||
-            (hrefWithoutAnchor.contains('/') &&
-                archiveName.endsWith(hrefWithoutAnchor.split('/').last)) ||
-            (hrefWithoutAnchorLower.contains('/') &&
-                archiveNameLower
-                    .endsWith(hrefWithoutAnchorLower.split('/').last));
-
-        if (isMatch) {
-          final fullHtml = utf8.decode(archiveFile.content as List<int>);
-
-          final String result;
-          if (anchor == null || anchor.isEmpty) {
-            result = fullHtml;
+        final String result;
+        if (anchor == null || anchor.isEmpty) {
+          result = fullHtml;
+        } else {
+          final chapterHtml = _extractChapterByAnchor(fullHtml, anchor);
+          if (chapterHtml != null) {
+            _log.d('EpubParser', '成功提取锚点 #$anchor 对应的章节内容');
+            result = chapterHtml;
           } else {
-            final chapterHtml = _extractChapterByAnchor(fullHtml, anchor);
-            if (chapterHtml != null) {
-              _log.d('EpubParser', '成功提取锚点 #$anchor 对应的章节内容');
-              result = chapterHtml;
-            } else {
-              _log.w('EpubParser', '未找到锚点 #$anchor，返回整个文件内容');
-              result = fullHtml;
-            }
+            _log.w('EpubParser', '未找到锚点 #$anchor，返回整个文件内容');
+            result = fullHtml;
           }
-
-          return _inlineCssAndImages(archive, result).html;
         }
+
+        return _inlineCssAndImages(archive, result).html;
       }
 
       _log.w('EpubParser', '未找到文件：$hrefWithoutAnchor');
@@ -1216,27 +1157,28 @@ class EpubParser implements BookFormatParser {
   /// 用于 IDPF 字体混淆的反混淆。
   String _readUniqueIdentifier(Archive archive) {
     try {
-      for (final f in archive.files) {
-        if (!f.name.toLowerCase().endsWith('.opf')) continue;
-        final document = XmlDocument.parse(utf8.decode(f.content as List<int>));
+      final opfFile = _findOpfFile(archive);
+      if (opfFile == null) return '';
 
-        String? uniqueId;
-        for (final packageEl in document.findAllElements('package')) {
-          uniqueId = packageEl.getAttribute('unique-identifier');
-          if (uniqueId != null) break;
-        }
+      final document =
+          XmlDocument.parse(utf8.decode(opfFile.content as List<int>));
 
-        final identifiers = document.findAllElements('dc:identifier');
-        if (uniqueId != null) {
-          for (final idEl in identifiers) {
-            if (idEl.getAttribute('id') == uniqueId) {
-              return idEl.innerText.trim();
-            }
+      String? uniqueId;
+      for (final packageEl in document.findAllElements('package')) {
+        uniqueId = packageEl.getAttribute('unique-identifier');
+        if (uniqueId != null) break;
+      }
+
+      final identifiers = document.findAllElements('dc:identifier');
+      if (uniqueId != null) {
+        for (final idEl in identifiers) {
+          if (idEl.getAttribute('id') == uniqueId) {
+            return idEl.innerText.trim();
           }
         }
-        if (identifiers.isNotEmpty) {
-          return identifiers.first.innerText.trim();
-        }
+      }
+      if (identifiers.isNotEmpty) {
+        return identifiers.first.innerText.trim();
       }
     } catch (_) {
       // 忽略，无标识符时跳过字体反混淆

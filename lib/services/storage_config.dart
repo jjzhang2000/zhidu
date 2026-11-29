@@ -110,4 +110,12 @@ class StorageConfig {
     final bookDir = await getBookDirectory(bookId);
     return p.join(bookDir.path, 'cover.$extension');
   }
+
+  /// 保存封面图片并返回保存路径
+  static Future<String> saveCover(
+      String bookId, List<int> bytes, String extension) async {
+    final path = await getCoverSavePath(bookId, extension);
+    await File(path).writeAsBytes(bytes);
+    return path;
+  }
 }
