@@ -48,6 +48,20 @@ enum BookSortType {
   }
 }
 
+/// PDF 阅读页面的适配方式
+enum PdfPageFitMode {
+  /// 整页适配：整页等比缩放到窗口内（两侧或上下留白）
+  contain,
+
+  /// 全宽适配：按窗口宽度等比缩放，页面高于窗口时纵向滚动查看
+  width;
+
+  /// 从字符串解析适配方式，无法匹配时返回 [contain]
+  static PdfPageFitMode fromString(String? value) {
+    return value == 'width' ? PdfPageFitMode.width : PdfPageFitMode.contain;
+  }
+}
+
 /// AI 服务配置，存储提供商、密钥、模型及接口地址
 class AiSettings {
   /// AI 提供商标识，如 'qwen'、'zhipu'、'deepseek'、'ollama' 等
@@ -253,6 +267,9 @@ class AppSettings {
   /// 阅读段距系数的全局覆盖值（null 表示未覆盖）
   final double? readerParagraphSpacing;
 
+  /// PDF 阅读页面适配方式（整页 / 全宽）
+  final PdfPageFitMode readerPdfFitMode;
+
   /// 设置版本号，用于未来数据迁移
   final int version;
 
@@ -266,6 +283,7 @@ class AppSettings {
     this.readerFontSize,
     this.readerLineHeight,
     this.readerParagraphSpacing,
+    this.readerPdfFitMode = PdfPageFitMode.contain,
     this.version = 1,
   })  : aiSettings = aiSettings ?? AiSettings(),
         savedAiConfigs = savedAiConfigs ?? {},
@@ -282,6 +300,7 @@ class AppSettings {
     Object? readerFontSize = _unsetReaderValue,
     Object? readerLineHeight = _unsetReaderValue,
     Object? readerParagraphSpacing = _unsetReaderValue,
+    PdfPageFitMode? readerPdfFitMode,
     int? version,
   }) {
     return AppSettings(
@@ -301,6 +320,7 @@ class AppSettings {
           identical(readerParagraphSpacing, _unsetReaderValue)
               ? this.readerParagraphSpacing
               : readerParagraphSpacing as double?,
+      readerPdfFitMode: readerPdfFitMode ?? this.readerPdfFitMode,
       version: version ?? this.version,
     );
   }
@@ -318,6 +338,7 @@ class AppSettings {
       'readerFontSize': readerFontSize,
       'readerLineHeight': readerLineHeight,
       'readerParagraphSpacing': readerParagraphSpacing,
+      'readerPdfFitMode': readerPdfFitMode.name,
       'version': version,
     };
   }
@@ -350,6 +371,8 @@ class AppSettings {
       readerLineHeight: _legacyOverride(json['readerLineHeight'], 1.6),
       readerParagraphSpacing:
           _legacyOverride(json['readerParagraphSpacing'], 0.8),
+      readerPdfFitMode:
+          PdfPageFitMode.fromString(json['readerPdfFitMode'] as String?),
       version: json['version'] ?? 1,
     );
   }

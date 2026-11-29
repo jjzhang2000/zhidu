@@ -12,6 +12,7 @@ import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:pdfrx/pdfrx.dart';
 
+import '../models/app_settings.dart';
 import '../models/chapter.dart';
 
 /// PDF 阅读控制器
@@ -137,14 +138,20 @@ const _pdfPagePadding = EdgeInsets.symmetric(horizontal: 16, vertical: 12);
 /// 点击翻页按「页面实际显示范围」的三分之一判定，而不是整个视图：
 /// PDF 页面等比缩放后两侧留白很宽，若按视图判定，页面本身会几乎全部
 /// 落在中间死区，导致点击页面左右侧无法翻页。
+///
+/// 宽度适配下页面占满可用宽度（扣除页边距），左右不再有额外留白。
 ({double left, double width}) pdfPageHorizontalSpan(
   Size viewport,
   double pageWidth,
   double pageHeight, {
   EdgeInsets padding = _pdfPagePadding,
+  PdfPageFitMode fitMode = PdfPageFitMode.contain,
 }) {
   final availableWidth =
       (viewport.width - padding.horizontal).clamp(0.0, double.infinity);
+  if (fitMode == PdfPageFitMode.width) {
+    return (left: padding.left, width: availableWidth);
+  }
   final availableHeight =
       (viewport.height - padding.vertical).clamp(0.0, double.infinity);
   if (pageWidth <= 0 ||
@@ -175,6 +182,40 @@ int pdfClickTurnDelta({
   return 0;
 }
 
+/// 宽度适配下页面内纵向滚动的目标位置
+///
+/// 返回 null 表示已到页面顶部/底部（或页面无需滚动），调用方应翻页。
+double? pdfVerticalScrollTarget({
+  required double pixels,
+  required double maxScrollExtent,
+  required double delta,
+}) {
+  if (maxScrollExtent <= 0 || delta == 0) return null;
+  if (delta > 0) {
+    if (pixels >= maxScrollExtent - 0.5) return null;
+    return math.min(pixels + delta, maxScrollExtent);
+  }
+  if (pixels <= 0.5) return null;
+  return math.max(pixels + delta, 0);
+}
+
+/// 页面边界处的翻页判定
+///
+/// 到达页边界时不立即翻页：需要在同一方向继续滚动、且距首次到达边界已超过
+/// [dwell]，才允许翻页，避免快速滚动经过边界时突然跳跃翻页。
+/// [record] 表示这是到达边界的第一个事件，调用方应记录当前时间与方向。
+({bool record, bool turn}) pdfBoundaryTurnDecision({
+  required int direction,
+  required int? boundaryDirection,
+  required Duration? boundaryAge,
+  required Duration dwell,
+}) {
+  if (boundaryAge == null || boundaryDirection != direction) {
+    return (record: true, turn: false);
+  }
+  return (record: false, turn: boundaryAge >= dwell);
+}
+
 /// PDF 分页阅读视图
 class PdfReadingView extends StatefulWidget {
   /// PDF 文件路径
@@ -186,11 +227,15 @@ class PdfReadingView extends StatefulWidget {
   /// 当前页变化回调（1 基全书页码），用于同步章节标题与保存位置
   final ValueChanged<int>? onPageChanged;
 
+  /// 页面适配方式（整页 / 宽度）
+  final PdfPageFitMode fitMode;
+
   const PdfReadingView({
     super.key,
     required this.filePath,
     required this.controller,
     this.onPageChanged,
+    this.fitMode = PdfPageFitMode.contain,
   });
 
   @override
@@ -208,6 +253,15 @@ class _PdfReadingViewState extends State<PdfReadingView>
   /// 翻页动画时长
   static const _turnDuration = Duration(milliseconds: 220);
 
+  /// 宽度适配下方向键（↑/↓）每次滚动的距离
+  static const _keyScrollStep = 100.0;
+
+  /// 到达页边界后需要继续滚动的停留时长，超时才翻页
+  ///
+  /// 快速滚动经过边界时事件集中在很短时间内，不会触发翻页；停下来后
+  /// 再继续滚动才视为「有意翻页」。
+  static const _boundaryDwell = Duration(milliseconds: 350);
+
   PdfDocument? _document;
   PageController? _pageController;
   Object? _error;
@@ -224,6 +278,19 @@ class _PdfReadingViewState extends State<PdfReadingView>
   Offset? _tapDownPosition;
   int? _tapPointer;
 
+  /// 宽度适配下各页的纵向滚动控制器（按全书页索引缓存）
+  final Map<int, ScrollController> _pageScrollControllers = {};
+
+  /// 宽度适配下翻页后需要停在页面底部的页索引（向前翻页时使用）
+  int? _pendingBottomPage;
+
+  /// 阅读区最新尺寸（PgUp/PgDn 的滚动距离依赖窗口高度）
+  Size _viewport = Size.zero;
+
+  /// 首次到达页边界的时间与方向（宽度适配下用于防误翻页）
+  DateTime? _pageBoundaryAt;
+  int _pageBoundaryDirection = 0;
+
   @override
   bool get wantKeepAlive => true;
 
@@ -235,12 +302,42 @@ class _PdfReadingViewState extends State<PdfReadingView>
   }
 
   @override
+  void didUpdateWidget(covariant PdfReadingView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 切换适配方式后旧的滚动位置不再适用，重建滚动控制器
+    if (oldWidget.fitMode != widget.fitMode) {
+      final stale = List<ScrollController>.of(_pageScrollControllers.values);
+      _pageScrollControllers.clear();
+      _pendingBottomPage = null;
+      _resetPageBoundary();
+      // 等旧页面卸载后再释放，避免滚动组件仍在挂载时被销毁
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final controller in stale) {
+          controller.dispose();
+        }
+      });
+    }
+  }
+
+  @override
   void dispose() {
     widget.controller.removeListener(_onControllerChanged);
+    _disposePageScrollControllers();
     _pageController?.dispose();
     _document?.dispose();
     super.dispose();
   }
+
+  void _disposePageScrollControllers() {
+    for (final controller in _pageScrollControllers.values) {
+      controller.dispose();
+    }
+    _pageScrollControllers.clear();
+  }
+
+  /// 宽度适配下当前页的纵向滚动控制器（按需创建）
+  ScrollController _pageScrollController(int index) =>
+      _pageScrollControllers.putIfAbsent(index, () => ScrollController());
 
   /// 打开文档（整本书只打开一次，窗口尺寸变化不重新加载）
   Future<void> _openDocument() async {
@@ -296,7 +393,9 @@ class _PdfReadingViewState extends State<PdfReadingView>
   }
 
   /// 翻页（章内与跨章统一入口，章节只是页码范围）
-  void _turnPage(int delta) {
+  ///
+  /// [alignBottom] 为 true 时，翻页后新页停在底部（宽度适配下向上滚动到上一页末）。
+  void _turnPage(int delta, {bool alignBottom = false}) {
     final pageController = _pageController;
     final totalPages = _document?.pages.length ?? 0;
     if (pageController == null || !pageController.hasClients || totalPages == 0) {
@@ -307,6 +406,7 @@ class _PdfReadingViewState extends State<PdfReadingView>
             .round();
     final target = pdfPageAfterTurn(current, delta, totalPages);
     if (target == null) return;
+    _pendingBottomPage = alignBottom ? target : null;
     pageController.animateToPage(
       target,
       duration: _turnDuration,
@@ -318,6 +418,76 @@ class _PdfReadingViewState extends State<PdfReadingView>
     final totalPages = _document?.pages.length ?? 0;
     widget.controller.update(index + 1, totalPages);
     widget.onPageChanged?.call(index + 1);
+    // 翻页后页面位置已变化，页边界停留状态作废
+    _resetPageBoundary();
+    if (widget.fitMode == PdfPageFitMode.width) {
+      _alignPageScroll(index, toBottom: _pendingBottomPage == index);
+      _pendingBottomPage = null;
+    }
+  }
+
+  /// 宽度适配下把指定页滚到顶部或底部（新页从顶部开始，向前翻页停在上一页底部）
+  void _alignPageScroll(int index, {required bool toBottom}) {
+    if (!_pageScrollControllers.containsKey(index)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final controller = _pageScrollControllers[index];
+      if (controller == null || !controller.hasClients) return;
+      controller.jumpTo(
+        toBottom ? controller.position.maxScrollExtent : 0,
+      );
+    });
+  }
+
+  /// 宽度适配下的纵向滚动
+  ///
+  /// 页内可滚动时直接滚动；到达页边界后不立即翻页，需要继续滚动且停留超过
+  /// [_boundaryDwell] 才翻页，避免快速滚动时突然跳页。
+  void _scrollVertically(double delta) {
+    final pageController = _pageController;
+    if (pageController == null || delta == 0) return;
+    final index =
+        (pageController.page ?? (widget.controller.currentPage - 1).toDouble())
+            .round();
+    final controller = _pageScrollControllers[index];
+    if (controller == null || !controller.hasClients) return;
+    final position = controller.position;
+    final target = pdfVerticalScrollTarget(
+      pixels: position.pixels,
+      maxScrollExtent: position.maxScrollExtent,
+      delta: delta,
+    );
+    if (target != null) {
+      controller.jumpTo(target);
+      _resetPageBoundary();
+      return;
+    }
+
+    final direction = delta > 0 ? 1 : -1;
+    final now = DateTime.now();
+    final decision = pdfBoundaryTurnDecision(
+      direction: direction,
+      boundaryDirection: _pageBoundaryDirection == 0
+          ? null
+          : _pageBoundaryDirection,
+      boundaryAge:
+          _pageBoundaryAt == null ? null : now.difference(_pageBoundaryAt!),
+      dwell: _boundaryDwell,
+    );
+    if (decision.record) {
+      _pageBoundaryAt = now;
+      _pageBoundaryDirection = direction;
+      return;
+    }
+    if (!decision.turn) return;
+    _resetPageBoundary();
+    _turnPage(direction, alignBottom: direction < 0);
+  }
+
+  /// 重置页边界停留状态（离开边界或翻页后调用）
+  void _resetPageBoundary() {
+    _pageBoundaryAt = null;
+    _pageBoundaryDirection = 0;
   }
 
   @override
@@ -347,27 +517,30 @@ class _PdfReadingViewState extends State<PdfReadingView>
               child: LayoutBuilder(
                 // 用原始指针事件判定「点击左右 1/3 翻页」，避免手势竞技场被
                 // 页面内部组件消费；与 EPUB 分页视图保持一致。
-                builder: (context, constraints) => Listener(
-                  behavior: HitTestBehavior.opaque,
-                  onPointerDown: _onPointerDown,
-                  onPointerUp: (event) =>
-                      _onPointerUp(event, constraints.biggest),
-                  onPointerCancel: (_) {
-                    _tapDownPosition = null;
-                    _tapPointer = null;
-                  },
-                  child: PageView.builder(
-                    controller: _pageController,
-                    // 越界时页面不随拖动位移，靠 OverscrollNotification 判定边界
-                    physics: const ClampingScrollPhysics(
-                      parent: AlwaysScrollableScrollPhysics(),
+                builder: (context, constraints) {
+                  _viewport = constraints.biggest;
+                  return Listener(
+                    behavior: HitTestBehavior.opaque,
+                    onPointerDown: _onPointerDown,
+                    onPointerUp: (event) =>
+                        _onPointerUp(event, constraints.biggest),
+                    onPointerCancel: (_) {
+                      _tapDownPosition = null;
+                      _tapPointer = null;
+                    },
+                    child: PageView.builder(
+                      controller: _pageController,
+                      // 越界时页面不随拖动位移，靠 OverscrollNotification 判定边界
+                      physics: const ClampingScrollPhysics(
+                        parent: AlwaysScrollableScrollPhysics(),
+                      ),
+                      itemCount: document.pages.length,
+                      onPageChanged: _onPageChanged,
+                      itemBuilder: (context, index) =>
+                          _buildPage(document, index, constraints.biggest),
                     ),
-                    itemCount: document.pages.length,
-                    onPageChanged: _onPageChanged,
-                    itemBuilder: (context, index) =>
-                        _buildPage(document, index),
-                  ),
-                ),
+                  );
+                },
               ),
             ),
             // 底部页码指示（不拦截点击）
@@ -385,16 +558,45 @@ class _PdfReadingViewState extends State<PdfReadingView>
     );
   }
 
-  /// 单页渲染：整页适应窗口（contain），缩放量化后交给 PdfPageView
-  Widget _buildPage(PdfDocument document, int index) {
-    return Padding(
+  /// 单页渲染
+  ///
+  /// 整页适配：整页 contain 居中；宽度适配：页面按窗口宽度等比缩放，
+  /// 高于窗口时在页内纵向滚动（滚动由滚轮/方向键驱动，见 [_scrollVertically]）。
+  Widget _buildPage(PdfDocument document, int index, Size viewport) {
+    final page = document.pages[index];
+    if (widget.fitMode == PdfPageFitMode.contain) {
+      return Padding(
+        padding: _pdfPagePadding,
+        child: PdfPageView(
+          document: document,
+          pageNumber: index + 1,
+          backgroundColor: Colors.white,
+          pageSizeCallback: (biggestSize, page, rotationOverride) =>
+              quantizedPdfPageSize(biggestSize, page.width, page.height),
+        ),
+      );
+    }
+
+    final span = pdfPageHorizontalSpan(
+      viewport,
+      page.width,
+      page.height,
+      fitMode: PdfPageFitMode.width,
+    );
+    return SingleChildScrollView(
+      controller: _pageScrollController(index),
+      physics: const NeverScrollableScrollPhysics(),
       padding: _pdfPagePadding,
-      child: PdfPageView(
-        document: document,
-        pageNumber: index + 1,
-        backgroundColor: Colors.white,
-        pageSizeCallback: (biggestSize, page, rotationOverride) =>
-            quantizedPdfPageSize(biggestSize, page.width, page.height),
+      child: SizedBox(
+        width: span.width,
+        height: span.width * page.height / page.width,
+        child: PdfPageView(
+          document: document,
+          pageNumber: index + 1,
+          backgroundColor: Colors.white,
+          pageSizeCallback: (biggestSize, page, rotationOverride) =>
+              quantizedPdfPageSize(biggestSize, page.width, page.height),
+        ),
       ),
     );
   }
@@ -457,6 +659,7 @@ class _PdfReadingViewState extends State<PdfReadingView>
       viewport,
       page.width,
       page.height,
+      fitMode: widget.fitMode,
     );
     final delta = pdfClickTurnDelta(
       dx: event.localPosition.dx,
@@ -504,27 +707,60 @@ class _PdfReadingViewState extends State<PdfReadingView>
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
-    // 左右/上下箭头、PgUp/PgDn 均翻页（向前 -1，向后 +1）
-    if (event.logicalKey == LogicalKeyboardKey.arrowLeft ||
-        event.logicalKey == LogicalKeyboardKey.arrowUp ||
-        event.logicalKey == LogicalKeyboardKey.pageUp) {
+    final key = event.logicalKey;
+    // 左右箭头始终翻页
+    if (key == LogicalKeyboardKey.arrowLeft) {
       _turnPage(-1);
       return KeyEventResult.handled;
     }
-    if (event.logicalKey == LogicalKeyboardKey.arrowRight ||
-        event.logicalKey == LogicalKeyboardKey.arrowDown ||
-        event.logicalKey == LogicalKeyboardKey.pageDown) {
+    if (key == LogicalKeyboardKey.arrowRight) {
+      _turnPage(1);
+      return KeyEventResult.handled;
+    }
+    // 宽度适配：↑/↓、PgUp/PgDn 在页内纵向滚动（到边界再翻页）
+    if (widget.fitMode == PdfPageFitMode.width) {
+      final pageStep = (_viewport.height * 0.9).clamp(1.0, double.infinity);
+      if (key == LogicalKeyboardKey.arrowUp) {
+        _scrollVertically(-_keyScrollStep);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.arrowDown) {
+        _scrollVertically(_keyScrollStep);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.pageUp) {
+        _scrollVertically(-pageStep);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.pageDown) {
+        _scrollVertically(pageStep);
+        return KeyEventResult.handled;
+      }
+    }
+    // 整页适配：↑/↓、PgUp/PgDn 翻页（向前 -1，向后 +1）
+    if (key == LogicalKeyboardKey.arrowUp ||
+        key == LogicalKeyboardKey.pageUp) {
+      _turnPage(-1);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowDown ||
+        key == LogicalKeyboardKey.pageDown) {
       _turnPage(1);
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
   }
 
-  /// 鼠标滚轮翻页：向下滚下一页，向上滚上一页
+  /// 鼠标滚轮：整页适配翻页，宽度适配在页内纵向滚动（到边界再翻页）
   void _onPointerSignal(PointerSignalEvent event) {
     if (event is! PointerScrollEvent) return;
     final dy = event.scrollDelta.dy;
     if (dy == 0) return;
+
+    if (widget.fitMode == PdfPageFitMode.width) {
+      _scrollVertically(dy);
+      return;
+    }
 
     final now = DateTime.now();
     final last = _lastWheelAt;

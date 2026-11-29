@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zhidu/models/app_settings.dart';
 import 'package:zhidu/models/chapter.dart';
 import 'package:zhidu/widgets/pdf_reading_view.dart';
 
@@ -146,6 +147,130 @@ void main() {
 
     test('页面宽度无效时不翻页', () {
       expect(pdfClickTurnDelta(dx: 100, pageLeft: 100, pageWidth: 0), 0);
+    });
+  });
+
+  group('PDF 阅读视图：页面适配方式', () {
+    test('宽度适配下页面占满可用宽度（仅保留页边距）', () {
+      final span = pdfPageHorizontalSpan(
+        const Size(1000, 800),
+        400,
+        800,
+        fitMode: PdfPageFitMode.width,
+      );
+
+      expect(span.left, 16);
+      expect(span.width, 968);
+    });
+
+    test('整页适配与宽度适配对同一窗口给出不同显示宽度', () {
+      final contain = pdfPageHorizontalSpan(
+        const Size(1000, 800),
+        400,
+        800,
+      );
+      final width = pdfPageHorizontalSpan(
+        const Size(1000, 800),
+        400,
+        800,
+        fitMode: PdfPageFitMode.width,
+      );
+
+      expect(width.width, greaterThan(contain.width));
+    });
+  });
+
+  group('PDF 阅读视图：宽度适配页内滚动', () {
+    test('页内滚动返回目标位置', () {
+      expect(
+        pdfVerticalScrollTarget(pixels: 200, maxScrollExtent: 900, delta: 100),
+        300,
+      );
+      expect(
+        pdfVerticalScrollTarget(pixels: 200, maxScrollExtent: 900, delta: -100),
+        100,
+      );
+    });
+
+    test('滚动超出剩余距离时停在页面边界', () {
+      expect(
+        pdfVerticalScrollTarget(pixels: 850, maxScrollExtent: 900, delta: 100),
+        900,
+      );
+      expect(
+        pdfVerticalScrollTarget(pixels: 50, maxScrollExtent: 900, delta: -100),
+        0,
+      );
+    });
+
+    test('已在页底/页顶时返回 null（应翻页）', () {
+      expect(
+        pdfVerticalScrollTarget(pixels: 900, maxScrollExtent: 900, delta: 100),
+        isNull,
+      );
+      expect(
+        pdfVerticalScrollTarget(pixels: 0, maxScrollExtent: 900, delta: -100),
+        isNull,
+      );
+    });
+
+    test('页面无需滚动（整页可见）时返回 null', () {
+      expect(
+        pdfVerticalScrollTarget(pixels: 0, maxScrollExtent: 0, delta: 100),
+        isNull,
+      );
+    });
+  });
+
+  group('PDF 阅读视图：页边界防误翻页', () {
+    const dwell = Duration(milliseconds: 350);
+
+    test('首次到达边界只记录，不翻页', () {
+      final decision = pdfBoundaryTurnDecision(
+        direction: 1,
+        boundaryDirection: null,
+        boundaryAge: null,
+        dwell: dwell,
+      );
+
+      expect(decision.record, isTrue);
+      expect(decision.turn, isFalse);
+    });
+
+    test('刚到达边界后短时间内继续滚动不翻页', () {
+      final decision = pdfBoundaryTurnDecision(
+        direction: 1,
+        boundaryDirection: 1,
+        boundaryAge: const Duration(milliseconds: 80),
+        dwell: dwell,
+      );
+
+      expect(decision.record, isFalse);
+      expect(decision.turn, isFalse);
+    });
+
+    test('停留超过阈值后继续滚动才翻页', () {
+      final decision = pdfBoundaryTurnDecision(
+        direction: 1,
+        boundaryDirection: 1,
+        boundaryAge: const Duration(milliseconds: 500),
+        dwell: dwell,
+      );
+
+      expect(decision.record, isFalse);
+      expect(decision.turn, isTrue);
+    });
+
+    test('滚动方向改变时重新记录，不翻页', () {
+      final decision = pdfBoundaryTurnDecision(
+        direction: -1,
+        boundaryDirection: 1,
+        boundaryAge: const Duration(milliseconds: 500),
+        dwell: dwell,
+      );
+
+      expect(decision.record, isTrue);
+      expect(decision.turn, isFalse);
     });
   });
 

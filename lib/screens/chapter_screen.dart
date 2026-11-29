@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:tategaki/tategaki.dart';
+import '../models/app_settings.dart';
 import '../models/chapter.dart';
 import '../models/book.dart';
 import '../models/reader_typography.dart';
@@ -243,6 +244,9 @@ class _ChapterScreenState extends State<ChapterScreen>
   /// 竖排正文相对正文字号的比例
   static const double _verticalScale = 0.86;
 
+  /// PDF 页面适配方式（整页 / 全宽，持久化在设置中）
+  PdfPageFitMode _pdfFitMode = PdfPageFitMode.contain;
+
   /// 应用默认排版（书籍未定义且全局设置为默认值时使用）
   static const double _defaultFontSize = 21.0;
   static const double _defaultLineHeight = 1.6;
@@ -262,6 +266,7 @@ class _ChapterScreenState extends State<ChapterScreen>
         _settingsService.readerLineHeightOverride.value);
     _paragraphSpacing = _effectiveParagraphSpacing(
         _settingsService.readerParagraphSpacingOverride.value);
+    _pdfFitMode = _settingsService.pdfPageFitMode.value;
 
     _contentTextStyle =
         TextStyle(fontSize: _readerFontSize, height: _readerLineHeight);
@@ -1085,6 +1090,44 @@ class _ChapterScreenState extends State<ChapterScreen>
     );
   }
 
+  /// PDF 页面适配菜单（整页适配 / 宽度适配）
+  Widget _buildPdfFitMenu() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _buildPdfFitItem(
+            PdfPageFitMode.contain,
+            '整页',
+            Icons.fit_screen,
+          ),
+          _buildPdfFitItem(
+            PdfPageFitMode.width,
+            '全宽',
+            Icons.swap_horiz,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 单个页面适配选项（选中项右侧显示对勾）
+  Widget _buildPdfFitItem(PdfPageFitMode mode, String label, IconData icon) {
+    final selected = _pdfFitMode == mode;
+    return MenuItemButton(
+      leadingIcon: Icon(icon, size: 18),
+      trailingIcon: selected ? const Icon(Icons.check, size: 18) : null,
+      onPressed: selected
+          ? null
+          : () {
+              setState(() => _pdfFitMode = mode);
+              _settingsService.setPdfPageFitMode(mode);
+            },
+      child: Text(label),
+    );
+  }
+
   /// 一组排版操作：标签 + 字体/行距/段距图标 + 加/减/重置
   Widget _buildTypographyRow(
     String label,
@@ -1144,8 +1187,18 @@ class _ChapterScreenState extends State<ChapterScreen>
         centerTitle: true,
         elevation: 0,
         actions: [
-          // 排版设置只影响文本排版；PDF 原文页是固定版式，隐藏入口
-          if (!(_isPdf && (_tabController?.index ?? 0) == 0))
+          // PDF 原文页：页面适配（整页 / 宽度）；其余情况：文本排版设置
+          if (_isPdf && (_tabController?.index ?? 0) == 0)
+            MenuAnchor(
+              builder: (context, controller, child) => IconButton(
+                icon: const Icon(Icons.format_size),
+                tooltip: '页面适配',
+                onPressed: () =>
+                    controller.isOpen ? controller.close() : controller.open(),
+              ),
+              menuChildren: [_buildPdfFitMenu()],
+            )
+          else
             MenuAnchor(
               builder: (context, controller, child) => IconButton(
                 icon: const Icon(Icons.format_size),
@@ -1810,6 +1863,7 @@ class _ChapterScreenState extends State<ChapterScreen>
         filePath: widget.filePath!,
         controller: _pdfReader!,
         onPageChanged: _onPdfPageChanged,
+        fitMode: _pdfFitMode,
       );
     }
 

@@ -43,6 +43,10 @@ class SettingsService {
   /// 阅读段距系数的全局覆盖值（null 表示未覆盖）
   ValueNotifier<double?> _readerParagraphSpacingOverride = ValueNotifier(null);
 
+  /// PDF 阅读页面适配方式（整页 / 全宽）
+  ValueNotifier<PdfPageFitMode> _pdfPageFitMode =
+      ValueNotifier(PdfPageFitMode.contain);
+
   /// 主题模式ValueNotifier（用于响应式UI更新）
   ValueNotifier<ThemeMode> get themeMode => _themeMode;
 
@@ -69,6 +73,9 @@ class SettingsService {
   ValueNotifier<double?> get readerParagraphSpacingOverride =>
       _readerParagraphSpacingOverride;
 
+  /// PDF 页面适配方式（整页 / 全宽）
+  ValueNotifier<PdfPageFitMode> get pdfPageFitMode => _pdfPageFitMode;
+
   /// 测试用：重置服务状态
   @visibleForTesting
   static void resetForTest() {
@@ -80,6 +87,7 @@ class SettingsService {
     _instance._safeDispose(_instance._readerFontSizeOverride);
     _instance._safeDispose(_instance._readerLineHeightOverride);
     _instance._safeDispose(_instance._readerParagraphSpacingOverride);
+    _instance._safeDispose(_instance._pdfPageFitMode);
 
     _instance._themeMode = ValueNotifier(ThemeMode.system);
     _instance._aiSettings = ValueNotifier(AiSettings());
@@ -89,6 +97,7 @@ class SettingsService {
     _instance._readerFontSizeOverride = ValueNotifier(null);
     _instance._readerLineHeightOverride = ValueNotifier(null);
     _instance._readerParagraphSpacingOverride = ValueNotifier(null);
+    _instance._pdfPageFitMode = ValueNotifier(PdfPageFitMode.contain);
 
     _instance._settings = AppSettings();
     _instance._settingsFilePath = null;
@@ -157,6 +166,7 @@ class SettingsService {
     readerFontSizeOverride.value = _settings.readerFontSize;
     readerLineHeightOverride.value = _settings.readerLineHeight;
     readerParagraphSpacingOverride.value = _settings.readerParagraphSpacing;
+    pdfPageFitMode.value = _settings.readerPdfFitMode;
   }
 
   /// 获取当前完整设置
@@ -252,6 +262,15 @@ class SettingsService {
     readerParagraphSpacingOverride.value = factor;
     await _saveSettings();
     _log.info('SettingsService', '阅读段距覆盖: ${factor ?? '已清除'}');
+  }
+
+  /// 设置 PDF 阅读页面适配方式（整页 / 全宽）
+  Future<void> setPdfPageFitMode(PdfPageFitMode mode) async {
+    if (_settings.readerPdfFitMode == mode) return;
+    _settings = _settings.copyWith(readerPdfFitMode: mode);
+    pdfPageFitMode.value = mode;
+    await _saveSettings();
+    _log.info('SettingsService', 'PDF 页面适配: ${mode.name}');
   }
 
   /// 释放资源
