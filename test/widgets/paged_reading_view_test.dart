@@ -428,6 +428,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.currentPage, 1);
 
+    // 键盘下方向键 / 上方向键
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(controller.currentPage, 2);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    expect(controller.currentPage, 1);
+
+    // PgDn / PgUp
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    await tester.pumpAndSettle();
+    expect(controller.currentPage, 2);
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageUp);
+    await tester.pumpAndSettle();
+    expect(controller.currentPage, 1);
+
     // 鼠标滚轮向下
     await tester.sendEventToBinding(
       const PointerScrollEvent(

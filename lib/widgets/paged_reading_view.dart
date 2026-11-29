@@ -394,11 +394,16 @@ class _PagedReadingViewState extends State<PagedReadingView>
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
-    if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+    // 左右/上下箭头、PgUp/PgDn 均翻页（向前 -1，向后 +1）
+    if (event.logicalKey == LogicalKeyboardKey.arrowLeft ||
+        event.logicalKey == LogicalKeyboardKey.arrowUp ||
+        event.logicalKey == LogicalKeyboardKey.pageUp) {
       _controller.turnPage(-1);
       return KeyEventResult.handled;
     }
-    if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+    if (event.logicalKey == LogicalKeyboardKey.arrowRight ||
+        event.logicalKey == LogicalKeyboardKey.arrowDown ||
+        event.logicalKey == LogicalKeyboardKey.pageDown) {
       _controller.turnPage(1);
       return KeyEventResult.handled;
     }
