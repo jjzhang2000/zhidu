@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:pdfrx/pdfrx.dart';
 import 'package:image/image.dart' as img;
 
@@ -12,34 +13,43 @@ import '../storage_config.dart';
 
 /// PDF 格式解析器
 ///
-/// 章节检测：逐页匹配中英文章节标题正则，自动跳过封面页（首页文字 < 50 字符）。
+/// 章节检测：优先读取 PDF 书签大纲（outline），无大纲时逐页匹配章节标题正则；
+/// 整本无文本层（扫描版）按单章「全文」处理。
 /// 封面提取：渲染第一页为 600px 宽 PNG 图片。
 class PdfParser implements BookFormatParser {
   final LogService _log = LogService();
+
+  /// 章节标题正则（只在页首若干行匹配，避免正文中的「第一章」误判）
+  static final List<RegExp> _headingPatterns = [
+    RegExp(r'^第[一二三四五六七八九十百零]+章'),
+    RegExp(r'^第\d+章'),
+    RegExp(r'^Chapter\s+\d+', caseSensitive: false),
+    RegExp(r'^\d+\.\s+[A-Za-z]'),
+    RegExp(r'^[A-Z][a-z]+\s+\d+'),
+  ];
 
   @override
   Future<BookMetadata?> parseMetadata(String filePath, String bookId) async {
     try {
       final document = await PdfDocument.openFile(filePath);
+      try {
+        final fileName = filePath.split('/').last.split('\\').last;
+        final title = fileName.substring(0, fileName.lastIndexOf('.'));
 
-      final fileName = filePath.split('/').last.split('\\').last;
-      final title = fileName.substring(0, fileName.lastIndexOf('.'));
+        final chapters = await _readChapters(document);
+        _log.d('PdfParser', '检测到 ${chapters.length} 个章节');
 
-      final chapters = await _detectChapters(document);
-      _log.d('PdfParser', '检测到 ${chapters.length} 个章节');
+        final String? coverPath = await _extractCover(document, bookId);
 
-      final String? coverPath = await _extractCover(document, bookId);
-
-      await document.dispose();
-
-      const author = '未知作者';
-
-      return BookMetadata(
-        title: title,
-        author: author,
-        totalChapters: chapters.length,
-        coverPath: coverPath,
-      );
+        return BookMetadata(
+          title: title,
+          author: '未知作者',
+          totalChapters: chapters.length,
+          coverPath: coverPath,
+        );
+      } finally {
+        await document.dispose();
+      }
     } catch (e, stackTrace) {
       _log.e('PdfParser', '解析 PDF 元数据失败', e, stackTrace);
       return null;
@@ -50,28 +60,28 @@ class PdfParser implements BookFormatParser {
   Future<BookMetadata?> extractBasicMetadata(String filePath, String bookId) async {
     try {
       final document = await PdfDocument.openFile(filePath);
+      try {
+        final fileName = filePath.split('/').last.split('\\').last;
+        final title = fileName.substring(0, fileName.lastIndexOf('.'));
 
-      final fileName = filePath.split('/').last.split('\\').last;
-      final title = fileName.substring(0, fileName.lastIndexOf('.'));
+        // 只渲染封面，跳过逐页文本提取（章节检测在打开书籍时懒加载）
+        final coverPath = await _extractCover(document, bookId);
 
-      // 只渲染封面，跳过逐页文本提取（章节检测在打开书籍时懒加载）
-      final coverPath = await _extractCover(document, bookId);
-
-      await document.dispose();
-
-      return BookMetadata(
-        title: title,
-        author: '未知作者',
-        totalChapters: 0,
-        coverPath: coverPath,
-      );
+        return BookMetadata(
+          title: title,
+          author: '未知作者',
+          totalChapters: 0,
+          coverPath: coverPath,
+        );
+      } finally {
+        await document.dispose();
+      }
     } catch (e, stackTrace) {
       _log.e('PdfParser', '轻量提取基本信息失败', e, stackTrace);
       return null;
     }
   }
 
-  /// 检测 PDF 章节结构：封面检测 → 逐页正则匹配章节标题 → 边界转 Chapter 列表
   @override
   Future<List<Chapter>> getChapters(String filePath) async {
     final file = File(filePath);
@@ -82,116 +92,11 @@ class PdfParser implements BookFormatParser {
 
     try {
       final document = await PdfDocument.openFile(filePath);
-      final totalPages = document.pages.length;
-
-      if (totalPages == 0) {
+      try {
+        return await _readChapters(document);
+      } finally {
         await document.dispose();
-        return [];
       }
-
-      final pageContents = <String>[];
-      for (int i = 0; i < totalPages; i++) {
-        final page = document.pages[i];
-        final pageText = await page.loadText();
-        pageContents.add(pageText?.fullText ?? '');
-      }
-
-      await document.dispose();
-
-      int startOffset = 0;
-      final coverThreshold = 50;
-
-      if (pageContents.isNotEmpty &&
-          pageContents[0].trim().length < coverThreshold) {
-        startOffset = 1;
-      }
-
-      final effectivePages = totalPages - startOffset;
-      if (effectivePages <= 0) {
-        _log.d('PdfParser', '跳过封面后无有效页面');
-        return [];
-      }
-
-      final patterns = [
-        r'^第[一二三四五六七八九十百零]+章[：:\s]',
-        r'^第\d+章[：:\s]',
-        r'^Chapter\s+\d+[：:\s]',
-        r'^CHAPTER\s+\d+[：:\s]',
-      ];
-
-      final chapterBoundaries = <int>[startOffset];
-      final chapterTitles = <String>['全文'];
-      int lastChapterNum = -1;
-
-      for (int i = startOffset; i < pageContents.length; i++) {
-        final content = pageContents[i];
-        final firstLines = content.split('\n').take(5);
-
-        for (final line in firstLines) {
-          for (final pattern in patterns) {
-            final regex =
-                RegExp(pattern, multiLine: true, caseSensitive: false);
-            final match = regex.firstMatch(line);
-
-            if (match != null) {
-              final title = match.group(0)?.trim() ?? '';
-              final numMatch = RegExp(r'\d+|[一二三四五六七八九十百零]+').firstMatch(title);
-              if (numMatch != null) {
-                final chapterNum = numMatch.group(0);
-
-                if (i != startOffset &&
-                    chapterNum != null &&
-                    !chapterBoundaries.contains(i) &&
-                    lastChapterNum != int.tryParse(chapterNum)) {
-                  chapterBoundaries.add(i);
-                  chapterTitles.add(title);
-                  lastChapterNum = int.tryParse(chapterNum) ?? -1;
-                }
-              }
-              break;
-            }
-          }
-        }
-      }
-
-      if (chapterBoundaries.length == 1) {
-        _log.d('PdfParser', '未检测到章节结构，将有效文档视为一个章节');
-        return [
-          Chapter(
-            index: 0,
-            title: '全文',
-            location: ChapterLocation(
-              startPage: startOffset + 1,
-              endPage: totalPages,
-            ),
-          ),
-        ];
-      }
-
-      if (chapterBoundaries.last != totalPages - 1) {
-        chapterBoundaries.add(totalPages - 1);
-        chapterTitles.add('结束');
-      }
-
-      final chapters = <Chapter>[];
-      for (int i = 0; i < chapterBoundaries.length - 1; i++) {
-        final startIndex = chapterBoundaries[i];
-        final endIndex = chapterBoundaries[i + 1];
-        final title =
-            i < chapterTitles.length ? chapterTitles[i] : '第${i + 1}章';
-
-        chapters.add(Chapter(
-          index: i,
-          title: title,
-          location: ChapterLocation(
-            startPage: startIndex + 1,
-            endPage: endIndex + 1,
-          ),
-        ));
-      }
-
-      _log.d('PdfParser', '检测到 ${chapters.length} 个章节');
-      return chapters;
     } catch (e, stackTrace) {
       _log.e('PdfParser', '获取章节列表失败', e, stackTrace);
       return [];
@@ -291,70 +196,189 @@ class PdfParser implements BookFormatParser {
     return null;
   }
 
-  /// 检测 PDF 章节结构，返回章节信息列表（供 parseMetadata 调用）
-  Future<List<_PdfChapter>> _detectChapters(PdfDocument document) async {
-    final chapters = <_PdfChapter>[];
+  /// 读取章节结构：书签大纲优先，无大纲时退回逐页文本探测
+  Future<List<Chapter>> _readChapters(PdfDocument document) async {
     final totalPages = document.pages.length;
+    if (totalPages == 0) return [];
 
-    final pageContents = <String>[];
-    for (int i = 0; i < totalPages; i++) {
-      final page = document.pages[i];
-      final pageText = await page.loadText();
-      pageContents.add(pageText?.fullText ?? '');
+    final outline = await document.loadOutline();
+    if (outline.isNotEmpty) {
+      final chapters = chaptersFromOutline(outline, totalPages);
+      if (chapters.isNotEmpty) {
+        _log.d('PdfParser', '按书签大纲解析到 ${chapters.length} 个章节');
+        return chapters;
+      }
     }
 
-    final patterns = [
-      r'第[一二三四五六七八九十百]+章',
-      r'第\d+章',
-      r'Chapter\s+\d+',
-      r'CHAPTER\s+\d+',
-      r'^\d+\.\s+[A-Za-z]',
-      r'^[A-Z][a-z]+\s+\d+',
-    ];
+    return _detectChaptersFromText(document, totalPages);
+  }
 
-    final chapterBoundaries = <int>[0];
+  /// 书签大纲 → 章节列表（纯逻辑，便于单测）
+  ///
+  /// 顶层章节覆盖到下一个顶层章节之前，保证阅读连续、缩写覆盖整章；
+  /// 子章节只作为目录跳转入口。无有效目的地的节点跳过，但保留其子节点
+  /// （子节点层级提升），避免整段书签丢失。
+  @visibleForTesting
+  List<Chapter> chaptersFromOutline(
+      List<PdfOutlineNode> outline, int totalPages) {
+    final entries = <_OutlineEntry>[];
 
-    for (int i = 0; i < pageContents.length; i++) {
-      final content = pageContents[i];
-      for (final pattern in patterns) {
-        final regex = RegExp(pattern, multiLine: true);
-        if (regex.hasMatch(content)) {
-          chapterBoundaries.add(i);
+    void walk(List<PdfOutlineNode> nodes, int level) {
+      for (final node in nodes) {
+        final title = node.title.trim();
+        final page = node.dest?.pageNumber;
+        final hasPage = page != null && page >= 1 && page <= totalPages;
+        if (hasPage && title.isNotEmpty) {
+          entries.add(_OutlineEntry(title, page, level));
+        }
+        walk(node.children, hasPage ? level + 1 : level);
+      }
+    }
+
+    walk(outline, 0);
+    if (entries.isEmpty) return [];
+
+    // 顶级节点都没有目的地时，把最浅层提升为 level 0
+    var minLevel = entries.first.level;
+    for (final entry in entries) {
+      if (entry.level < minLevel) minLevel = entry.level;
+    }
+    if (minLevel > 0) {
+      for (final entry in entries) {
+        entry.level -= minLevel;
+      }
+    }
+
+    // 去除同层级同页码的重复书签
+    final unique = <_OutlineEntry>[];
+    for (final entry in entries) {
+      if (unique.isNotEmpty) {
+        final prev = unique.last;
+        if (prev.level == entry.level && prev.page == entry.page) continue;
+      }
+      unique.add(entry);
+    }
+
+    final chapters = <Chapter>[];
+    var topLevelIndex = 0;
+    for (var i = 0; i < unique.length; i++) {
+      final entry = unique[i];
+      // 结束页 = 下一个「页码更大且层级不深于当前节点」的书签之前
+      var endPage = totalPages;
+      for (var j = i + 1; j < unique.length; j++) {
+        final next = unique[j];
+        if (next.page >= entry.page && next.level <= entry.level) {
+          endPage = next.page - 1;
+          break;
+        }
+      }
+      if (endPage < entry.page) endPage = entry.page;
+
+      chapters.add(Chapter(
+        index: entry.level == 0 ? topLevelIndex++ : -1,
+        title: entry.title,
+        level: entry.level,
+        location: ChapterLocation(
+          startPage: entry.page,
+          endPage: endPage,
+        ),
+      ));
+    }
+    return chapters;
+  }
+
+  /// 无大纲时逐页探测章节标题（逐页取文本后交给纯逻辑处理）
+  Future<List<Chapter>> _detectChaptersFromText(
+      PdfDocument document, int totalPages) async {
+    final pageContents = <String>[];
+    for (var i = 0; i < totalPages; i++) {
+      final page = document.pages[i];
+      final text = await page.loadText();
+      pageContents.add(text?.fullText ?? '');
+    }
+    return chaptersFromPageTexts(pageContents);
+  }
+
+  /// 逐页文本 → 章节列表（纯逻辑，便于单测）
+  ///
+  /// 页码范围严格不重叠：章节结束页 = 下一个标题页 - 1；
+  /// 整本无文本层（扫描版）时整本作为一章，不做封面跳过。
+  @visibleForTesting
+  List<Chapter> chaptersFromPageTexts(List<String> pageContents) {
+    final totalPages = pageContents.length;
+    if (totalPages == 0) return [];
+
+    // 无文本层（扫描版）：页面仍以图像渲染，整本作为一章即可
+    if (pageContents.every((text) => text.trim().isEmpty)) {
+      _log.d('PdfParser', '未检测到文本层，整本作为一章');
+      return [
+        Chapter(
+          index: 0,
+          title: '全文',
+          location: ChapterLocation(startPage: 1, endPage: totalPages),
+        ),
+      ];
+    }
+
+    final boundaries = <int>[]; // 标题所在页的 0 基下标
+    final titles = <String>[];
+    for (var i = 0; i < totalPages; i++) {
+      final lines = pageContents[i]
+          .split('\n')
+          .map((line) => line.trim())
+          .where((line) => line.isNotEmpty)
+          .take(6);
+      for (final line in lines) {
+        if (_headingPatterns.any((pattern) => pattern.hasMatch(line))) {
+          if (boundaries.isEmpty || i > boundaries.last) {
+            boundaries.add(i);
+            titles.add(line.length > 60 ? '${line.substring(0, 60)}…' : line);
+          }
           break;
         }
       }
     }
 
-    if (chapterBoundaries.last != totalPages - 1) {
-      chapterBoundaries.add(totalPages - 1);
+    if (boundaries.isEmpty) {
+      return [
+        Chapter(
+          index: 0,
+          title: _pageTitle(pageContents.first, fallback: '全文'),
+          location: ChapterLocation(startPage: 1, endPage: totalPages),
+        ),
+      ];
     }
 
-    for (int i = 0; i < chapterBoundaries.length - 1; i++) {
-      final startIndex = chapterBoundaries[i];
-      final endIndex = chapterBoundaries[i + 1];
+    // 第一个标题之前的内容（封面/目录/前言）作为独立章节保留
+    if (boundaries.first > 0) {
+      boundaries.insert(0, 0);
+      titles.insert(0, _pageTitle(pageContents.first, fallback: '封面'));
+    }
 
-      String chapterTitle = '第${i + 1}章';
-      if (startIndex < pageContents.length) {
-        final firstPageContent = pageContents[startIndex];
-        for (final pattern in patterns) {
-          final regex = RegExp(pattern, multiLine: true);
-          final match = regex.firstMatch(firstPageContent);
-          if (match != null) {
-            chapterTitle = match.group(0) ?? chapterTitle;
-            break;
-          }
-        }
-      }
-
-      chapters.add(_PdfChapter(
+    final chapters = <Chapter>[];
+    for (var i = 0; i < boundaries.length; i++) {
+      final startPage = boundaries[i] + 1;
+      final endPage =
+          i + 1 < boundaries.length ? boundaries[i + 1] : totalPages;
+      chapters.add(Chapter(
         index: i,
-        title: chapterTitle,
-        startPage: startIndex + 1,
-        endPage: endIndex + 1,
+        title: titles[i],
+        location: ChapterLocation(startPage: startPage, endPage: endPage),
       ));
     }
-
+    _log.d('PdfParser', '文本探测到 ${chapters.length} 个章节');
     return chapters;
+  }
+
+  /// 取页面第一行非空文本作为标题（封面 / 无标题章节兜底）
+  String _pageTitle(String text, {required String fallback}) {
+    for (final line in text.split('\n')) {
+      final trimmed = line.trim();
+      if (trimmed.isNotEmpty) {
+        return trimmed.length > 30 ? '${trimmed.substring(0, 30)}…' : trimmed;
+      }
+    }
+    return fallback;
   }
 
   /// 提取 PDF 封面（渲染第一页为图片）
@@ -417,17 +441,11 @@ class PdfParser implements BookFormatParser {
   }
 }
 
-/// 内部章节信息（PDF 解析过程中的临时结构）
-class _PdfChapter {
-  final int index;
+/// 书签大纲条目（解析过程中的临时结构）
+class _OutlineEntry {
   final String title;
-  final int startPage;
-  final int endPage;
+  final int page;
+  int level;
 
-  _PdfChapter({
-    required this.index,
-    required this.title,
-    required this.startPage,
-    required this.endPage,
-  });
+  _OutlineEntry(this.title, this.page, this.level);
 }

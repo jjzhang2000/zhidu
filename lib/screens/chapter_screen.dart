@@ -1,7 +1,7 @@
 // 章节阅读界面
 //
 // 核心阅读界面，左侧垂直 Tab 提供 原文 / 缩写 / 译文 / 目录 四个视图：
-// - 原文：EPUB 横排走分页渲染、竖排走 tategaki，PDF 走单页查看器
+// - 原文：EPUB 横排走分页渲染、竖排走 tategaki，PDF 走 PdfReadingView 逐页渲染
 // - 缩写 / 译文：只读取已缓存内容，不在本页触发 AI 生成
 // - 目录：全书章节列表，点击原地跳章
 
@@ -10,7 +10,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:markdown/markdown.dart' as md;
-import 'package:pdfrx/pdfrx.dart';
 import 'package:tategaki/tategaki.dart';
 import '../models/chapter.dart';
 import '../models/book.dart';
@@ -27,6 +26,7 @@ import '../widgets/book_paginator.dart';
 import '../widgets/html_pagination.dart';
 import '../widgets/paged_reader_controller.dart';
 import '../widgets/paged_reading_view.dart';
+import '../widgets/pdf_reading_view.dart';
 import '../widgets/svg_widget_factory.dart';
 
 /// 滚动位置锚点
@@ -165,9 +165,6 @@ class _ChapterScreenState extends State<ChapterScreen>
   /// 当前章节索引（可在本页内切换章节，不触发页面路由）
   int _currentIndex = 0;
 
-  /// PDF 起始页码（仅「阅读」从第一页进入时使用；切换章节后失效）
-  int? _initialPage;
-
   /// 阅读位置保存防抖定时器（翻页频繁时不每次都写文件）
   Timer? _savePositionTimer;
 
@@ -192,11 +189,11 @@ class _ChapterScreenState extends State<ChapterScreen>
   /// 若只传 level=0 列表，子章节会被跳过导致整段正文丢失。
   List<Chapter> _allChapters = [];
 
-  /// PDF当前页码（用于PDF原文阅读时的翻页）
-  int _pdfCurrentPage = 1;
+  /// PDF 阅读控制器（全书页码、目录跳转；页面渲染由 PdfReadingView 负责）
+  PdfReadingController? _pdfReader;
 
-  /// PDF总页数（从文档加载后设置）
-  int _pdfTotalPages = 0;
+  /// 是否正在提取当前章节的文本（PDF 原文不依赖文本，缩写/译文 Tab 懒加载）
+  bool _textContentLoading = false;
 
   /// 译文内容（已缓存的译文）
   String? _translationContent;
@@ -276,7 +273,6 @@ class _ChapterScreenState extends State<ChapterScreen>
     _currentIndex = widget.chapterIndex;
     _showingOpening =
         widget.openingContent != null && widget.openingContent!.isNotEmpty;
-    _initialPage = widget.initialPage;
     _savedChapterIndex = widget.book?.lastChapterIndex;
     _savedPageIndex = widget.book?.lastPageIndex;
     _title = widget.chapterTitle;
@@ -294,9 +290,10 @@ class _ChapterScreenState extends State<ChapterScreen>
       _chapters = _allChapters.where((c) => c.level == 0).toList();
     }
 
-    // EPUB 等 HTML 书籍启用全书后台分页（PDF 用页码，不走分页）
-    final isPdf = widget.book?.format == BookFormat.pdf;
-    if (!isPdf) {
+    // PDF：页面就是固定页，不做分页，只维护全书页码；EPUB 等 HTML 书籍启用后台分页
+    if (_isPdf) {
+      _pdfReader = PdfReadingController(initialPage: _resolveInitialPdfPage());
+    } else {
       _paginator = BookPaginator(
         textStyle: _contentTextStyle,
         paragraphSpacingFactor: _paragraphSpacing,
@@ -322,7 +319,7 @@ class _ChapterScreenState extends State<ChapterScreen>
           });
 
           if (_tabController!.index == 2) {
-            _ensureTranslation();
+            _ensureTextContentThenTranslate();
           }
         } else {
           _captureScrollAnchor(_tabController!.previousIndex);
@@ -351,6 +348,7 @@ class _ChapterScreenState extends State<ChapterScreen>
     _paginator
       ?..removeListener(_onPaginatorChanged)
       ..dispose();
+    _pdfReader?.dispose();
     _reader
       ..removeListener(_onReaderChanged)
       ..dispose();
@@ -367,6 +365,12 @@ class _ChapterScreenState extends State<ChapterScreen>
   ///
   /// 同时检查内容长度，内容过短时自动切换到原文视图
   Future<void> _initializeContent() async {
+    // PDF 原文按页面图像渲染，不依赖抽取文本；文本在缩写/译文 Tab 懒加载
+    if (_isPdf) {
+      _initializePdf();
+      return;
+    }
+
     // 恢复上次阅读位置：把一次性页码转成「打开意图」交给控制器消费
     final initialTarget = PagedOpenTarget.page(widget.initialPagedPage ?? 0);
 
@@ -419,6 +423,137 @@ class _ChapterScreenState extends State<ChapterScreen>
       _error = '未提供章节内容或文件路径';
       _isLoadingContent = false;
     });
+  }
+
+  /// 是否为 PDF 书籍
+  bool get _isPdf => widget.book?.format == BookFormat.pdf;
+
+  /// PDF 初始页（1 基全书页码）：优先续读页码，否则取当前章节起始页
+  int _resolveInitialPdfPage() {
+    if (widget.initialPage != null) return widget.initialPage!;
+    final chapters =
+        _allChapters.isNotEmpty ? _allChapters : (widget.chapters ?? const []);
+    for (final chapter in chapters) {
+      if (chapter.level == 0 && chapter.index == widget.chapterIndex) {
+        return chapter.location.startPage ?? 1;
+      }
+    }
+    return 1;
+  }
+
+  /// PDF 初始化：原文直接渲染页面，章节缺失时后台补解析
+  void _initializePdf() {
+    _title = widget.chapterTitle;
+    _isLoadingContent = false;
+    if (_allChapters.isEmpty) {
+      unawaited(_loadPdfChapters());
+    } else {
+      _syncPdfChapter(_resolveInitialPdfPage());
+    }
+  }
+
+  /// 后台解析 PDF 章节（目录/标题/页码范围），完成后按当前页同步
+  Future<void> _loadPdfChapters() async {
+    final chapters = await _fetchAllChapters();
+    if (!mounted || chapters.isEmpty) return;
+    setState(() {
+      _allChapters = chapters;
+      _chapters = chapters.where((c) => c.level == 0).toList();
+    });
+    if (widget.initialPage == null) {
+      _pdfReader?.jumpToPage(_resolveInitialPdfPage());
+    }
+    _syncPdfChapter(_pdfReader?.currentPage ?? 1);
+  }
+
+  /// 按全书页码同步当前章节（标题/索引/缩写），跨章时清理上一章的文本缓存
+  void _syncPdfChapter(int page) {
+    if (_chapters.isEmpty) return;
+    final index = _chapterIndexForPage(page);
+    if (index < 0 || index == _currentIndex) return;
+    _summaryService.unregisterTranslationCallback(widget.bookId, _currentIndex);
+    setState(() {
+      _currentIndex = index;
+      _title = _chapters[index].title;
+      _summaryChapter = null;
+      _translationContent = null;
+      _streamingTranslation = '';
+      _isTranslating = false;
+      _error = null;
+      _content = '';
+      _contentTooShort = false;
+    });
+    _loadAbbreviation();
+  }
+
+  /// 全书页码 → 顶层章节索引（页码不在任何区间时取最近开始的章节）
+  int _chapterIndexForPage(int page) => pdfChapterIndexForPage(_chapters, page);
+
+  /// 解析完整章节列表（优先已传入的，其次从文件解析）
+  Future<List<Chapter>> _fetchAllChapters() async {
+    if (_allChapters.isNotEmpty) return _allChapters;
+    final provided = widget.chapters;
+    if (provided != null && provided.isNotEmpty) return provided;
+    final filePath = widget.filePath;
+    if (filePath == null) return [];
+    final parser = FormatRegistry.getParser(_getFileExtension(filePath));
+    return await parser?.getChapters(filePath) ?? [];
+  }
+
+  /// 确保当前章节的文本内容已提取（PDF 缩写/译文需要，原文不需要）
+  Future<bool> _ensureTextContent() async {
+    if (!_isPdf) return _content.isNotEmpty;
+    if (_content.isNotEmpty) return true;
+    if (_textContentLoading) return false;
+    final filePath = widget.filePath;
+    if (filePath == null) return false;
+
+    _textContentLoading = true;
+    try {
+      final chapters = await _fetchAllChapters();
+      if (chapters.isEmpty) return false;
+      if (_chapters.isEmpty) {
+        _chapters = chapters.where((c) => c.level == 0).toList();
+      }
+      final index = _chapterIndexForPage(_pdfReader?.currentPage ?? 1);
+      if (index < 0 || index >= _chapters.length) return false;
+
+      final parser = FormatRegistry.getParser(_getFileExtension(filePath));
+      if (parser == null) return false;
+      final rendered = await parser.getChapterContentMerged(
+        filePath,
+        _chapters[index],
+        chapters,
+      );
+      if (rendered == null || rendered.html.isEmpty) return false;
+      if (!mounted) return true;
+      setState(() {
+        _allChapters = chapters;
+        _currentIndex = index;
+        _title = _chapters[index].title;
+        _content = rendered.html;
+      });
+      _checkContentLength();
+      return true;
+    } catch (e, stackTrace) {
+      _log.e('ChapterScreen', '提取 PDF 章节文本失败', e, stackTrace);
+      return false;
+    } finally {
+      _textContentLoading = false;
+    }
+  }
+
+  /// 打开译文 Tab：先补齐文本，再触发生成
+  Future<void> _ensureTextContentThenTranslate() async {
+    await _ensureTextContent();
+    if (!mounted) return;
+    await _ensureTranslation();
+  }
+
+  /// PDF 页码变化：同步章节标题并按页节流保存阅读位置
+  void _onPdfPageChanged(int page) {
+    _syncPdfChapter(page);
+    _scheduleSaveReadingPosition();
   }
 
   /// 检查内容长度
@@ -870,7 +1005,8 @@ class _ChapterScreenState extends State<ChapterScreen>
     _paginator?.updateTypography(_contentTextStyle, spacing);
 
     // 分页视图：保留当前页重新分页（不播放跨章过渡）；竖排只需重建
-    if (!_isVertical && _content.isNotEmpty) {
+    // PDF 原文是固定版式，排版设置只作用于缩写/译文文本
+    if (!_isPdf && !_isVertical && _content.isNotEmpty) {
       _reader.open(
         _content,
         target: PagedOpenTarget.page(_reader.currentPage),
@@ -1008,23 +1144,22 @@ class _ChapterScreenState extends State<ChapterScreen>
         centerTitle: true,
         elevation: 0,
         actions: [
-          // 排版设置：点击后弹出文字/行距/段距三组调节项
-          MenuAnchor(
-            builder: (context, controller, child) => IconButton(
-              icon: const Icon(Icons.format_size),
-              tooltip: '排版设置',
-              onPressed: () =>
-                  controller.isOpen ? controller.close() : controller.open(),
+          // 排版设置只影响文本排版；PDF 原文页是固定版式，隐藏入口
+          if (!(_isPdf && (_tabController?.index ?? 0) == 0))
+            MenuAnchor(
+              builder: (context, controller, child) => IconButton(
+                icon: const Icon(Icons.format_size),
+                tooltip: '排版设置',
+                onPressed: () =>
+                    controller.isOpen ? controller.close() : controller.open(),
+              ),
+              menuChildren: [_buildTypographyMenu()],
             ),
-            menuChildren: [_buildTypographyMenu()],
-          ),
         ],
       ),
       body: Stack(
         children: [
           _buildBody(),
-          // 章节导航按钮：多个章节时才显示
-          if (_chapters.length > 1) _buildNavigationButtons(),
           // 全书后台分页的离屏测量列（不参与显示与点击）
           if (_paginator != null)
             Positioned(
@@ -1118,9 +1253,7 @@ class _ChapterScreenState extends State<ChapterScreen>
   /// - 左侧：垂直Tab栏（原文/缩写/译文切换）
   /// - 右侧：TabBarView内容区
   ///
-  /// PDF原文阅读功能：
-  /// - PDF格式的书籍在原文模式下使用PdfDocumentViewBuilder
-  /// - 支持单页PDF查看，配合翻页按钮
+  /// PDF 原文由 PdfReadingView 渲染页面图像，翻页手势与 EPUB 一致。
   Widget _buildSummaryView() {
     final bool abbreviationDisabled = _contentTooShort;
 
@@ -1203,6 +1336,11 @@ class _ChapterScreenState extends State<ChapterScreen>
   ///
   /// 目录点击与正文内链接点击共用此逻辑。
   void _gotoChapterNode(Chapter chapter) {
+    if (_isPdf) {
+      _jumpToPdfChapter(chapter);
+      return;
+    }
+
     final top = _topLevelChapterOf(chapter);
     final index = _chapters.indexWhere((c) => c.index == top.index);
     if (index < 0) return;
@@ -1215,6 +1353,34 @@ class _ChapterScreenState extends State<ChapterScreen>
       );
     } else {
       _navigateToChapter(index, anchor: anchor);
+    }
+  }
+
+  /// PDF 目录跳转：按目标章节起始页跳转（子章节按自身起始页定位）
+  void _jumpToPdfChapter(Chapter chapter) {
+    final top = _topLevelChapterOf(chapter);
+    final index = _chapters.indexWhere((c) => c.index == top.index);
+    if (index < 0) return;
+
+    final page = chapter.location.startPage ??
+        top.location.startPage ??
+        1;
+    _pdfReader?.jumpToPage(page);
+    if (index != _currentIndex) {
+      // 跳转后的 onPageChanged 也会同步，这里先更新避免目录高亮/标题滞后
+      _summaryService.unregisterTranslationCallback(widget.bookId, _currentIndex);
+      setState(() {
+        _currentIndex = index;
+        _title = top.title;
+        _summaryChapter = null;
+        _translationContent = null;
+        _streamingTranslation = '';
+        _isTranslating = false;
+        _error = null;
+        _content = '';
+        _contentTooShort = false;
+      });
+      _loadAbbreviation();
     }
   }
 
@@ -1636,38 +1802,14 @@ class _ChapterScreenState extends State<ChapterScreen>
   /// 构建原文视图
   ///
   /// 根据书籍格式显示不同的原文内容：
-  /// - PDF：使用PdfPageView显示单页PDF，支持翻页
+  /// - PDF：使用 PdfReadingView 逐页渲染页面图像与统一翻页手势
   /// - EPUB/其他：使用HtmlWidget组件渲染HTML内容
   Widget _buildOriginalTextView() {
-    final isPdf = widget.book != null && widget.book!.format == BookFormat.pdf;
-
-    if (isPdf && widget.filePath != null) {
-      // PDF格式：显示单页PDF查看器
-      // 获取当前章节信息以确定页码范围
-      final currentChapter =
-          _chapters.isNotEmpty ? _chapters[_currentIndex] : null;
-      // 起始页：优先用传入的初始页码（「阅读」从第 1 页开始），否则用章节起始页
-      final startPage = _initialPage ?? currentChapter?.location.startPage ?? 1;
-
-      // 初始化当前页码为章节起始页
-      if (_pdfCurrentPage < startPage) {
-        _pdfCurrentPage = startPage;
-      }
-
-      // 使用 pdfrx 库的 PdfDocumentViewBuilder 加载 PDF
-      return PdfDocumentViewBuilder.file(
-        widget.filePath!,
-        builder: (context, document) {
-          if (document == null) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          _pdfTotalPages = document.pages.length;
-          return PdfPageView(
-            document: document,
-            // 页码限制在有效范围内
-            pageNumber: _pdfCurrentPage.clamp(1, _pdfTotalPages),
-          );
-        },
+    if (_isPdf && widget.filePath != null) {
+      return PdfReadingView(
+        filePath: widget.filePath!,
+        controller: _pdfReader!,
+        onPageChanged: _onPdfPageChanged,
       );
     }
 
@@ -1730,12 +1872,23 @@ class _ChapterScreenState extends State<ChapterScreen>
     final book = widget.book;
     if (book == null) return;
 
-    // PDF 用 1 起的 _pdfCurrentPage，统一转成 0 起存储；
-    // 换章内容加载中控制器仍是旧章页码，按新章首页记录，避免串位
-    final page = _pdfTotalPages > 0
-        ? _pdfCurrentPage - 1
-        : (_switchingChapter ? 0 : _reader.currentPage);
-    final chapterKey = _showingOpening ? -1 : _currentIndex;
+    final int page;
+    final int chapterKey;
+    if (_isPdf) {
+      // PDF 页码为全书页码（1 基），统一转成 0 起存储；章节按当前页归属
+      final position = pdfReadingPositionFor(
+        chapters: _chapters,
+        page: _pdfReader?.currentPage ?? 1,
+        totalPages: _pdfReader?.totalPages ?? 0,
+      );
+      page = position.pageIndex;
+      chapterKey = position.chapterIndex;
+    } else {
+      // 换章内容加载中控制器仍是旧章页码，按新章首页记录，避免串位
+      page = _switchingChapter ? 0 : _reader.currentPage;
+      chapterKey = _showingOpening ? -1 : _currentIndex;
+    }
+
     // 与已写入的位置相同则跳过，避免翻页时反复写文件
     if (_savedChapterIndex == chapterKey && _savedPageIndex == page) {
       return;
@@ -1750,10 +1903,15 @@ class _ChapterScreenState extends State<ChapterScreen>
         .saveReadingPosition(book.id, chapterKey, page, progress: progress);
   }
 
-  /// 全书阅读进度（0.0~1.0）：已读章节 + 当前章节内页占比
+  /// 全书阅读进度（0.0~1.0）
   ///
+  /// PDF 直接按「全书页码 / 总页数」；EPUB 按「已读章节 + 当前章节内页占比」。
   /// 开头页位于全书最前面，进度固定为 0。
   double _computeProgress(int page, int chapterIndex) {
+    if (_isPdf) {
+      final totalPages = _pdfReader?.totalPages ?? 0;
+      return pdfReadingProgress(page, totalPages);
+    }
     if (chapterIndex < 0) return 0;
     final total = _chapters.length;
     if (total <= 0) return 0;
@@ -1852,8 +2010,6 @@ class _ChapterScreenState extends State<ChapterScreen>
       _streamingTranslation = '';
       _isTranslating = false;
       _error = null;
-      _pdfCurrentPage = 1;
-      _pdfTotalPages = 0;
     });
     _checkContentLength();
     final target = lastPage ? PagedOpenTarget.last : PagedOpenTarget.first;
@@ -1923,7 +2079,6 @@ class _ChapterScreenState extends State<ChapterScreen>
 
     _currentIndex = index;
     _title = _chapters[index].title;
-    _initialPage = null; // 切换章节后不再从第一页开始，改用章节自身页码
 
     final target = lastPage
         ? PagedOpenTarget.last
@@ -1937,8 +2092,6 @@ class _ChapterScreenState extends State<ChapterScreen>
       _streamingTranslation = '';
       _isTranslating = false;
       _error = null;
-      _pdfCurrentPage = 1;
-      _pdfTotalPages = 0;
     });
 
     final paginator = _paginator;
@@ -1976,66 +2129,6 @@ class _ChapterScreenState extends State<ChapterScreen>
       _updateBookPaging();
     });
     _loadAbbreviation();
-  }
-
-  /// 构建 PDF 原文页的页码翻页按钮
-  ///
-  /// EPUB 分页模式已支持「点击左右 1/3 区域 / 方向键 / 鼠标滚轮 / 滑动」翻页，
-  /// 不再显示底部大圆按钮；仅 PDF 原文保留 < > 页码翻页。
-  Widget _buildNavigationButtons() {
-    final isPdf = widget.book != null && widget.book!.format == BookFormat.pdf;
-    final isPdfOriginalView = isPdf && (_tabController?.index == 0);
-    if (!isPdfOriginalView) return const SizedBox.shrink();
-
-    final currentChapter =
-        _chapters.isNotEmpty ? _chapters[_currentIndex] : null;
-    final startPage = currentChapter?.location.startPage ?? 1;
-    final endPage = currentChapter?.location.endPage ?? startPage;
-
-    return Positioned(
-      left: 16,
-      right: 16,
-      bottom: 16,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          _buildPdfPageButton(
-            icon: Icons.chevron_left,
-            enabled: _pdfCurrentPage > startPage,
-            onPressed: () => setState(() => _pdfCurrentPage--),
-          ),
-          _buildPdfPageButton(
-            icon: Icons.chevron_right,
-            enabled: _pdfCurrentPage < endPage,
-            onPressed: () => setState(() => _pdfCurrentPage++),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// PDF 页码翻页按钮（< / >）
-  Widget _buildPdfPageButton({
-    required IconData icon,
-    required bool enabled,
-    required VoidCallback onPressed,
-  }) {
-    return Container(
-      width: 48,
-      height: 48,
-      decoration: BoxDecoration(
-        color: Colors.black.withAlpha(76),
-        shape: BoxShape.circle,
-      ),
-      child: IconButton(
-        onPressed: enabled ? onPressed : null,
-        icon: Icon(
-          icon,
-          color: enabled ? Colors.white : Colors.grey.shade600,
-          size: 28,
-        ),
-      ),
-    );
   }
 }
 

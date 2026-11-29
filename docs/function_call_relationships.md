@@ -126,7 +126,8 @@ HomeScreen.BookCard.onTap → Navigator.push(BookScreen) 书籍详情
     │       │       ├── [lastChapterIndex > 0] _resumeReading(index) → _openChapter(章节, 恢复页码)
     │       │       ├── [lastChapterIndex == -1] 上次停在开头页 → _loadOpeningContent() → _openOpening(opening, 恢复页码)
     │       │       ├── [lastChapterIndex == 0] 上次停在第一章 → _openChapter(首章, initialPagedPage)
-    │       │       ├── [PDF] _openChapter(首章, initialPage: 1 / lastPage+1)
+    │       │       ├── [PDF] _openChapter(首章, initialPage: 1 / lastPageIndex+1)
+    │       │       │       （PDF 无前置页，initialPage 为 1 基全书页码；子章节按自身 startPage 定位）
     │       │       └── [lastChapterIndex == null] 首次阅读 → _loadOpeningContent()（EPUB 前置页）
     │       │               └── 返回 RenderedContent（spine 首文件，经 EpubCssEngine 内联 CSS/图片 + SVG 封面转 <img> + 提取内嵌字体）
     │       │                       ├── html 非空 → _openOpening(rendered) → ChapterScreen(openingContent + openingFonts + openingIsVertical + openingPlainText)
@@ -138,12 +139,18 @@ HomeScreen.BookCard.onTap → Navigator.push(BookScreen) 书籍详情
             ├── initState()
             │       ├── 初始化 TabController(4) → 默认 index 0 = 原文
             │       ├── _initializeLanguageSettings()（源语言检测 + 目标语言）
-            │       └── _initializeContent()（openingContent / chapterContent / filePath）
+            │       ├── [PDF] _initializePdf()（创建 PdfReadingController，不建 BookPaginator）
+            │       │       ├── 章节缺失 → _loadPdfChapters()（_fetchAllChapters 后台解析 → 同步章节）
+            │       │       └── 否则 _syncPdfChapter(_resolveInitialPdfPage())
+            │       └── [EPUB] _initializeContent()（openingContent / chapterContent / filePath）
             │               ├── _loadEmbeddedFonts()（EPUB 内嵌字体经 FontLoader 注册）
             │               └── _checkContentLength()（内容过短置灰缩写 Tab）
             │
             ├── 原文 Tab 渲染（_buildOriginalTextView）
-            │       ├── [PDF] PdfDocumentViewBuilder 单页查看器（initialPage）
+            │       ├── [PDF] PdfReadingView（PdfReadingController 持全书页码；文档只打开一次，
+            │       │       窗口变化只重算渲染缩放；整页 contain 居中显示，
+            │       │       点击按页面实际显示范围左/右 1/3 翻页、页面外留白按所在侧处理，
+            │       │       方向键 ←→ / 滚轮 / 滑动越界同一翻页入口；底部显示 当前页 / 总页数）
             │       ├── [竖排] VerticalText（tategaki，writing-mode: vertical-rl/lr）
             │       ├── [分页] PagedReadingView（纯视图：渲染页 + 离屏测量，默认模式）
             │       │       ├── PagedReaderController（章节内容/块/页列表/当前页/目标/过渡）
@@ -168,7 +175,13 @@ HomeScreen.BookCard.onTap → Navigator.push(BookScreen) 书籍详情
             │       └── SummaryService.ensureChapterTranslation()（读缓存或流式生成）
             │
             ├── 目录 Tab → ChapterDirectory（复用书籍详情页封面 + 章节列表）
-            │       └── _jumpFromDirectory() → 跨章 _navigateToChapter(index, anchor) / 同章 _reader.retarget()
+            │       ├── [EPUB] _jumpFromDirectory() → 跨章 _navigateToChapter(index, anchor) / 同章 _reader.retarget()
+            │       └── [PDF] _jumpToPdfChapter() → _pdfReader.jumpToPage(章节 startPage)
+            │
+            ├── [PDF] 页码变化 _onPdfPageChanged(page)（PdfReadingView.onPageChanged）
+            │       ├── _syncPdfChapter(page)：_chapterIndexForPage → 切章节标题/索引，清理上一章缩写/译文缓存
+            │       ├── 译文 Tab 先 _ensureTextContent()：按当前页所属章节提取文本（原文不提取）
+            │       └── _scheduleSaveReadingPosition()：保存 pdfReadingPositionFor()，进度 pdfReadingProgress()
             │
             └── 翻章（上一章/下一章）→ _navigateToChapter()（原地渲染，不触发路由）
                     ├── 更新 _currentIndex/_title，保留旧内容后台加载
@@ -319,11 +332,12 @@ ZhiduApp (MaterialApp)
     │
     ├── BookScreen (接收 Book 对象)
     │       ├── 章节列表 → Navigator.push(ChapterScreen)
-    │       ├── 阅读按钮 → _startReading() → 第一页（getOpeningContent）
+    │       ├── 阅读按钮 → _startReading() → 第一页（EPUB: getOpeningContent / PDF: initialPage 全书页码）
     │       └── 返回 → Navigator.pop()
     │
     └── ChapterScreen (接收 bookId + chapterIndex)
-                    ├── 垂直Tab: 原文 | 缩写 | 译文
+                    ├── 垂直Tab: 原文 | 缩写 | 译文 | 目录
+                    ├── [PDF] 原文 → PdfReadingView 逐页渲染（全书页码、目录跳页）
                     ├── 缩写Tab → 读缓存（getChapterAbbreviation）
                     ├── 译文Tab → SummaryService.ensureChapterTranslation()
                     ├── 上一章/下一章 → _navigateToChapter()（原地渲染）
@@ -563,9 +577,10 @@ SummaryService.getChapterAbbreviation()
 │  可复用组件 (lib/widgets/)                                          │
 │  ────────────────                                                 │
 │  PagedReadingView + PagedReaderController（分页阅读：控制器持页列表，视图渲染+测量） │
+│  PdfReadingView + PdfReadingController（PDF 逐页阅读：整页适配、统一翻页手势、全书页码） │
 │  BookPaginator + BookPaginatorHost（全书后台分页：逐章测量缓存、优先当前章、尺寸变化重排） │
 │  html_pagination（buildHtmlBlocks / paginateBlocks / HtmlMeasureColumn 共用分页与测量） │
-│  依赖: HtmlWidget(flutter_widget_from_html_core) / PageView / HtmlWidget 离屏测量列 │
+│  依赖: HtmlWidget(flutter_widget_from_html_core) / PageView / pdfrx PdfPageView / HtmlWidget 离屏测量列 │
 │                                                                    │
 │  SettingsScreen           AiConfigScreen                          │
 │  ──────────────           ──────────────                          │
@@ -583,6 +598,7 @@ SummaryService.getChapterAbbreviation()
 
 | 日期 | 更新内容 |
 |------|----------|
+| 2026-11-29 | PDF 分层阅读改造 — ①`PdfParser._readChapters()` 优先用书签大纲生成章节（`document.loadOutline()` → `chaptersFromOutline()`：多级、同层同页去重、无 dest 节点保留并提升子节点、顶级章节 endPage=下一顶级-1、子章节 endPage=下一个更深或同级节点-1），无大纲回退文本探测（`chaptersFromPageTexts()`：页首 6 行 5 条正则、扫描版/单页退化为单章「全文」、前置章节占 1 页起、区间严格不重叠）；②新增 `lib/widgets/pdf_reading_view.dart`：`PdfReadingController`（1 基全书页码、`jumpToPage` 未就绪挂起、`update` 通知）与 `PdfReadingView`（`AutomaticKeepAliveClientMixin`，文档只打开一次，`quantizedPdfPageSize()` 整页 contain + 5% 量化，PageView 按全书页码翻页，方向键 / 滚轮（180ms 节流）/ `ClampingScrollPhysics` + 12px 越界，底部「当前页 / 总页数」）；③`ChapterScreen` PDF 分支：`_initializePdf`/`_loadPdfChapters`/`_syncPdfChapter`/`_onPdfPageChanged`/`_jumpToPdfChapter`/`_ensureTextContent`（译文 Tab 先按当前页所属章节提取文本），保存位置与进度改按全书页码（`pdfReadingPositionFor`/`pdfReadingProgress`），删除 `PdfDocumentViewBuilder` 与底部 `<` `>`；④修复点击翻页失效：此前按整个视图宽度三等分，而页面整页 contain 居中后宽度仅约视图 1/3、几乎全落在中间死区；改为 `pdfPageHorizontalSpan()` 计算页面实际显示范围 + `pdfClickTurnDelta()` 按页面左/右 1/3 翻页、页面外留白按所在侧处理（仍用原始指针 down/up + `kTouchSlop` 判点击）；⑤`BookScreen` PDF 续读按全书页码恢复、子章节按自身 startPage 定位；新增 `pdf_parser_outline_test`、`pdf_reading_view_test`，472 个测试通过 |
 | 2026-11-28 | 目录图片项通用插入为独立页 — `EpubParser._readChapters()` 用 `_injectImageTocEntries()` 扫描目录页（首个顶层章节 HTML），把指向图片的目录项注入为 level 0 合成章节，位置在「前一个可匹配章节之后、无则最前」，即上一项末页与下一项首页之间；`getChapterContent(Merged)` 对图片章节返回 `_renderImageChapterPage()` 单图页（带 `data-zhidu-image-page` 标记）；分页层用 `isImagePageBlocks()/imagePageResult()` 显式认定「1 图片条目 = 1 页」并跳过测量（`BookPaginator._finishImagePage()`、`PagedReaderController` 短路），与图片像素尺寸无关，避免页码/顺序错乱；`PagedReadingView._buildPageContent()` 识别图片页标记并以 `Image.memory(fit:contain)` 等比填充整页；图片即普通章节，参与分页/翻页/页码/目录跳转；`getOpeningContent()` 界定前置页时跳过图片章节（改用首个 HTML 章节比较 spine，避免整本书被当成开头页导致重复），新增首项/中间项注入、封面跳图页、目录首项为图片时返回 null 用例，438 个测试通过 |
 | 2026-11-28 | 修复目录章节重复出现 — `EpubParser.getOpeningContent()`：当 spine 首文件即第一个章节（无真正前置页）时返回 `null`（此前回退把首文件当作开头页、并按 `frontMatter` 缩小字号，导致第一章首页向前翻回到重复目录）；`BookScreen` 自动回退第一章，`BookPaginator` 对 index=-1 的 null 结果跳过不占页码；解析器用例改为断言返回 null |
 | 2026-11-28 | 阅读页支持点击链接跳章 — `PagedReadingView` 新增 `onLinkTap`（HtmlWidget `onTapUrl`），点中链接置标记，「点击左右 1/3 翻页」延后到微任务，链接优先于翻页；`ChapterScreen` 新增 `_onLinkTap`：按当前章节文件解析相对 href（`../`、`#anchor`、绝对路径），在完整章节列表中按「文件+锚点」匹配，子章节定位到标题所在页；目录点击与正文链接共用 `_gotoChapterNode`；分页原文与滚动原文启用，缩写/译文不启用；新增「链接优先于翻页」「目录链接跳章」用例，435 个测试通过 |

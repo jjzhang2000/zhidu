@@ -165,7 +165,7 @@ flowchart TD
         READ --> |"lastChapterIndex == -1"| OPEN_RESUME["_loadOpeningContent() → _openOpening(恢复开头页页码)"]
         READ --> |"lastChapterIndex == 0"| FIRST["_openChapter(首章, initialPagedPage)"]
         READ --> |"首次(无记录)"| OPEN2["getOpeningContent() → RenderedContent"]
-        READ --> |"PDF"| OPEN1["_openChapter(首章, initialPage:1)"]
+        READ --> |"PDF"| OPEN1["_openChapter(首章, initialPage: 全书页码 1 / lastPageIndex+1)"]
         OPEN2 --> |"html 非空"| OPEN3["_openOpening(rendered) → ChapterScreen(openingContent+fonts+isVertical+plainText)"]
         OPEN2 --> |"空"| OPEN1
         CHAPTER_LIST["章节列表"] --> |"点击章节"| CHAPTER_SCREEN["Navigator.push(ChapterScreen)"]
@@ -174,7 +174,10 @@ flowchart TD
     subgraph "ChapterScreen 章节阅读页"
         CS_INIT["initState()"] --> TAB["垂直Tab: 原文(0) | 缩写(1) | 译文(2) | 目录(3)"]
         TAB_ORIG["原文Tab（默认）"]
-        TAB_ORIG --> |"PDF"| ORIG_PDF["PdfDocumentViewBuilder 单页"]
+        TAB_ORIG --> |"PDF"| ORIG_PDF["PdfReadingView + PdfReadingController(整页适配/全书页码)"]
+        ORIG_PDF --> PDFNAV["翻页：点击页面左/右 1/3(按页面显示范围) / 方向键 / 滚轮 / 滑动越界 → turnPage"]
+        ORIG_PDF --> PDFTOC["目录跳页 _jumpToPdfChapter → jumpToPage(startPage)"]
+        ORIG_PDF --> PDFSYNC["页码变化 _onPdfPageChanged → _syncPdfChapter(标题/索引) + 防抖保存全书页码"]
         TAB_ORIG --> |"竖排"| ORIG_VERT["VerticalText(tategaki)"]
         TAB_ORIG --> |"分页(默认)"| ORIG_PAGE["PagedReadingView(纯视图) + PagedReaderController(页列表/当前页/过渡)"]
         TAB_ORIG --> |"滚动"| ORIG_SCROLL["HtmlWidget(fwfh_core)"]
@@ -563,6 +566,7 @@ erDiagram
 
 | 日期 | 更新内容 |
 |------|----------|
+| 2026-11-29 | PDF 分层阅读改造 — ①`PdfParser` 书签大纲优先生成章节（`loadOutline()` → `chaptersFromOutline()`，多级/同页去重、区间不重叠），无大纲回退文本探测（`chaptersFromPageTexts()`，扫描版单章）；②新增 `PdfReadingView` + `PdfReadingController`（整页 contain + 5% 量化、文档只打开一次、全书页码、方向键/滚轮/滑动越界翻页、底部 当前页/总页数）；③`ChapterScreen` PDF 分支改按全书页码同步章节、目录跳页、保存位置与进度，译文先按当前页所属章节提取文本，删除 `PdfDocumentViewBuilder` 与底部 `<` `>`；④修复点击翻页失效：从「按整个视图三等分」改为「按页面实际显示范围三等分」（`pdfPageHorizontalSpan`/`pdfClickTurnDelta`），页面外留白按所在侧处理，472 个测试通过 |
 | 2026-11-28 | 目录图片项通用插入为独立页 — `EpubParser._injectImageTocEntries()` 把目录中指向图片的条目（未必首项）注入为合成章节，位于上一项与下一项之间；`getChapterContent(Merged)` 渲染单图页；分页层显式认定「1 图片条目 = 1 页」并跳过测量（与像素尺寸无关），`PagedReadingView` 以 `BoxFit.contain` 等比填充整页；图片即普通章节，参与分页/翻页/页码/目录跳转；`getOpeningContent()` 界定前置页时跳过图片章节，避免整本书被当成开头页而重复 |
 | 2026-11-28 | 修复目录章节重复 — `getOpeningContent()` 在 spine 首文件即第一章节（无真正前置页）时返回 `null`，避免把第一章同时当作缩小字号的「开头页」重复出现；`BookScreen` 回退第一章，`BookPaginator` 跳过 null 开头页不占页码 |
 | 2026-11-28 | 阅读页支持点击链接跳章 — `PagedReadingView` 增加 `onLinkTap`（HtmlWidget `onTapUrl`），点中链接优先于「点击左右 1/3 翻页」；`ChapterScreen` 解析相对 href（含 `#anchor`/`../`）并按「文件+锚点」匹配章节，子章节定位到标题所在页；目录点击与正文链接共用跳转逻辑 |

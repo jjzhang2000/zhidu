@@ -426,10 +426,14 @@ class _BookScreenState extends State<BookScreen> {
   /// 跳转到指定章节的阅读页面
   ///
   /// 子章节（level>0）没有独立索引，需先定位其所属的顶层章节，
-  /// 再以该顶层章节为阅读单位，并把子章节标题作为初始定位锚点。
+  /// 再以该顶层章节为阅读单位，并把子章节标题作为初始定位锚点；
+  /// PDF 子章节则直接按自身起始页定位。
   void _openChapter(Chapter chapter,
       {int? initialPage, int? initialPagedPage}) {
     final topChapter = _topLevelChapterOf(chapter);
+    final isPdf = _book.format == BookFormat.pdf;
+    final resolvedInitialPage = initialPage ??
+        (isPdf && chapter.level > 0 ? chapter.location.startPage : null);
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -441,7 +445,7 @@ class _BookScreenState extends State<BookScreen> {
           chapters: _flatChapters,
           book: _book,
           bookTypography: _bookTypography,
-          initialPage: initialPage,
+          initialPage: resolvedInitialPage,
           initialPagedPage: initialPagedPage,
           initialAnchor: chapter.level > 0 ? chapter.title : null,
         ),
