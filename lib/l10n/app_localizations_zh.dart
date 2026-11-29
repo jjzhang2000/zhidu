@@ -18,7 +18,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get aiConfigTitle => 'AI';
 
   @override
-  String get aiConfigScreenTitle => 'AI配置页面标题';
+  String get aiConfigScreenTitle => 'AI 配置';
 
   @override
   String get readThinThick => '先读薄，再读厚';
@@ -219,4 +219,82 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get clearBookshelfDone => '书架已清空';
+
+  @override
+  String get bookDetailsTitle => '书籍详情';
+
+  @override
+  String get noChaptersInfo => '暂无章节信息';
+
+  @override
+  String get readerTypographyFontSize => '文字';
+
+  @override
+  String get readerTypographyLineHeight => '行距';
+
+  @override
+  String get readerTypographyParagraphSpacing => '段距';
+
+  @override
+  String get readerTypographyReset => '重置';
+
+  @override
+  String readerTypographyResetTooltip(String label) {
+    return '重置$label';
+  }
+
+  @override
+  String get readerTypographySettings => '排版设置';
+
+  @override
+  String get readerPdfPageFit => '页面适配';
+
+  @override
+  String get readerPdfFitContain => '整页';
+
+  @override
+  String get readerPdfFitWidth => '全宽';
+
+  @override
+  String get readerLoadingChapter => '正在加载章节内容...';
+
+  @override
+  String get readerErrorTitle => '出错了';
+
+  @override
+  String get readerErrorNoContentOrPath => '未提供章节内容或文件路径';
+
+  @override
+  String get readerErrorEmptyContent => '章节内容为空';
+
+  @override
+  String readerErrorLoadFailed(String error) {
+    return '加载章节内容失败：$error';
+  }
+
+  @override
+  String readerErrorIndexOutOfRange(String detail) {
+    return '章节索引超出范围（$detail）';
+  }
+
+  @override
+  String get readerNoAbbreviationShort => '章节较短，无需缩写';
+
+  @override
+  String get readerNoAbbreviation => '暂无缩写';
+
+  @override
+  String get readerSameLanguageNoTranslation => '书籍语言与译文语言相同';
+
+  @override
+  String get readerNoTranslationNeeded => '无需翻译';
+
+  @override
+  String get readerTranslating => '翻译中，可能需要几秒钟...';
+
+  @override
+  String get pdfNoPages => 'PDF 没有可显示的页面';
+
+  @override
+  String get pdfOpenFailed => '无法打开 PDF 文件';
 }

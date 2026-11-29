@@ -219,4 +219,82 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get clearBookshelfDone => 'Bookshelf cleared';
+
+  @override
+  String get bookDetailsTitle => 'Book Details';
+
+  @override
+  String get noChaptersInfo => 'No chapters available';
+
+  @override
+  String get readerTypographyFontSize => 'Text';
+
+  @override
+  String get readerTypographyLineHeight => 'Line spacing';
+
+  @override
+  String get readerTypographyParagraphSpacing => 'Paragraph spacing';
+
+  @override
+  String get readerTypographyReset => 'Reset';
+
+  @override
+  String readerTypographyResetTooltip(String label) {
+    return 'Reset $label';
+  }
+
+  @override
+  String get readerTypographySettings => 'Typography settings';
+
+  @override
+  String get readerPdfPageFit => 'Page fit';
+
+  @override
+  String get readerPdfFitContain => 'Fit page';
+
+  @override
+  String get readerPdfFitWidth => 'Fit width';
+
+  @override
+  String get readerLoadingChapter => 'Loading chapter...';
+
+  @override
+  String get readerErrorTitle => 'Something went wrong';
+
+  @override
+  String get readerErrorNoContentOrPath => 'No chapter content or file path provided';
+
+  @override
+  String get readerErrorEmptyContent => 'Chapter content is empty';
+
+  @override
+  String readerErrorLoadFailed(String error) {
+    return 'Failed to load chapter content: $error';
+  }
+
+  @override
+  String readerErrorIndexOutOfRange(String detail) {
+    return 'Chapter index out of range ($detail)';
+  }
+
+  @override
+  String get readerNoAbbreviationShort => 'Chapter is short, no summary needed';
+
+  @override
+  String get readerNoAbbreviation => 'No summary yet';
+
+  @override
+  String get readerSameLanguageNoTranslation => 'Book language matches the translation language';
+
+  @override
+  String get readerNoTranslationNeeded => 'No translation needed';
+
+  @override
+  String get readerTranslating => 'Translating, this may take a few seconds...';
+
+  @override
+  String get pdfNoPages => 'This PDF has no displayable pages';
+
+  @override
+  String get pdfOpenFailed => 'Unable to open the PDF file';
 }

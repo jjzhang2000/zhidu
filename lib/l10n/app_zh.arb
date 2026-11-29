@@ -2,7 +2,7 @@
   "appTitle": "智读",
   "settingsTitle": "设置",
   "aiConfigTitle": "AI",
-  "aiConfigScreenTitle": "AI配置页面标题",
+  "aiConfigScreenTitle": "AI 配置",
   "readThinThick": "先读薄，再读厚",
   "themeSettingTitle": "主题",
   "languageSettingTitle": "语言",
@@ -67,6 +67,30 @@
   "clearBookshelf": "清空书架",
   "clearBookshelfConfirmation": "确定要清空书架中的所有书籍吗？此操作不可恢复。",
   "clearBookshelfDone": "书架已清空",
+  "bookDetailsTitle": "书籍详情",
+  "noChaptersInfo": "暂无章节信息",
+  "readerTypographyFontSize": "文字",
+  "readerTypographyLineHeight": "行距",
+  "readerTypographyParagraphSpacing": "段距",
+  "readerTypographyReset": "重置",
+  "readerTypographyResetTooltip": "重置{label}",
+  "readerTypographySettings": "排版设置",
+  "readerPdfPageFit": "页面适配",
+  "readerPdfFitContain": "整页",
+  "readerPdfFitWidth": "全宽",
+  "readerLoadingChapter": "正在加载章节内容...",
+  "readerErrorTitle": "出错了",
+  "readerErrorNoContentOrPath": "未提供章节内容或文件路径",
+  "readerErrorEmptyContent": "章节内容为空",
+  "readerErrorLoadFailed": "加载章节内容失败：{error}",
+  "readerErrorIndexOutOfRange": "章节索引超出范围（{detail}）",
+  "readerNoAbbreviationShort": "章节较短，无需缩写",
+  "readerNoAbbreviation": "暂无缩写",
+  "readerSameLanguageNoTranslation": "书籍语言与译文语言相同",
+  "readerNoTranslationNeeded": "无需翻译",
+  "readerTranslating": "翻译中，可能需要几秒钟...",
+  "pdfNoPages": "PDF 没有可显示的页面",
+  "pdfOpenFailed": "无法打开 PDF 文件",
   "@appTitle": {
     "description": "应用标题"
   },
@@ -259,5 +283,86 @@
   },
   "@clearBookshelfDone": {
     "description": "清空书架完成提示"
+  },
+  "@bookDetailsTitle": {
+    "description": "书籍详情页标题"
+  },
+  "@noChaptersInfo": {
+    "description": "章节列表为空提示"
+  },
+  "@readerTypographyFontSize": {
+    "description": "阅读排版-文字字号标签"
+  },
+  "@readerTypographyLineHeight": {
+    "description": "阅读排版-行距标签"
+  },
+  "@readerTypographyParagraphSpacing": {
+    "description": "阅读排版-段距标签"
+  },
+  "@readerTypographyReset": {
+    "description": "阅读排版-重置按钮"
+  },
+  "@readerTypographyResetTooltip": {
+    "description": "阅读排版-重置按钮提示",
+    "placeholders": {
+      "label": { "type": "String" }
+    }
+  },
+  "@readerTypographySettings": {
+    "description": "阅读页排版设置按钮提示"
+  },
+  "@readerPdfPageFit": {
+    "description": "PDF 页面适配菜单提示"
+  },
+  "@readerPdfFitContain": {
+    "description": "PDF 适配-整页"
+  },
+  "@readerPdfFitWidth": {
+    "description": "PDF 适配-全宽"
+  },
+  "@readerLoadingChapter": {
+    "description": "章节内容加载中提示"
+  },
+  "@readerErrorTitle": {
+    "description": "章节加载错误标题"
+  },
+  "@readerErrorNoContentOrPath": {
+    "description": "未提供章节内容或文件路径"
+  },
+  "@readerErrorEmptyContent": {
+    "description": "章节内容为空提示"
+  },
+  "@readerErrorLoadFailed": {
+    "description": "加载章节内容失败提示",
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "@readerErrorIndexOutOfRange": {
+    "description": "章节索引超出范围提示",
+    "placeholders": {
+      "detail": { "type": "String" }
+    }
+  },
+  "@readerNoAbbreviationShort": {
+    "description": "章节过短无需缩写提示"
+  },
+  "@readerNoAbbreviation": {
+    "description": "暂无缩写提示"
+  },
+  "@readerSameLanguageNoTranslation": {
+    "description": "书籍语言与译文语言相同提示"
+  },
+  "@readerNoTranslationNeeded": {
+    "description": "无需翻译提示"
+  },
+  "@readerTranslating": {
+    "description": "译文生成中提示"
+  },
+  "@pdfNoPages": {
+    "description": "PDF 无可显示页面提示"
+  },
+  "@pdfOpenFailed": {
+    "description": "PDF 打开失败提示"
   }
 }

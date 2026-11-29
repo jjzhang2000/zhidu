@@ -6,6 +6,8 @@ import 'package:zhidu/models/chapter.dart';
 import 'package:zhidu/models/reader_typography.dart';
 import 'package:zhidu/services/settings_service.dart';
 
+import '../helpers/test_app.dart';
+
 Book _createTestBook({
   String id = 'test-book-1',
   String title = 'Test Book',
@@ -57,8 +59,8 @@ void main() {
         final chapters = _createTestChapters(3);
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: ChapterScreen(
+          buildTestApp(
+            ChapterScreen(
               bookId: book.id,
               chapterIndex: 0,
               chapterTitle: '第一章',
@@ -79,8 +81,8 @@ void main() {
         final chapters = _createTestChapters(3);
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: ChapterScreen(
+          buildTestApp(
+            ChapterScreen(
               bookId: book.id,
               chapterIndex: 0,
               chapterTitle: '第一章',
@@ -103,8 +105,8 @@ void main() {
         final chapters = _createTestChapters(5);
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: ChapterScreen(
+          buildTestApp(
+            ChapterScreen(
               bookId: book.id,
               chapterIndex: 1,
               chapterTitle: '第二章',
@@ -127,8 +129,8 @@ void main() {
         final chapters = [_createTestChapter()];
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: ChapterScreen(
+          buildTestApp(
+            ChapterScreen(
               bookId: book.id,
               chapterIndex: 0,
               chapterTitle: '第一章',
@@ -151,8 +153,8 @@ void main() {
         final chapters = _createTestChapters(3);
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: ChapterScreen(
+          buildTestApp(
+            ChapterScreen(
               bookId: book.id,
               chapterIndex: 0,
               chapterTitle: '原始标题',
@@ -175,8 +177,8 @@ void main() {
         final book = _createTestBook();
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: ChapterScreen(
+          buildTestApp(
+            ChapterScreen(
               bookId: book.id,
               chapterIndex: 0,
               chapterTitle: '第一章',
@@ -199,8 +201,8 @@ void main() {
         final chapters = _createTestChapters(3);
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: ChapterScreen(
+          buildTestApp(
+            ChapterScreen(
               bookId: book.id,
               chapterIndex: 0,
               chapterTitle: '第一章',
@@ -229,8 +231,8 @@ void main() {
         ];
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: ChapterScreen(
+          buildTestApp(
+            ChapterScreen(
               bookId: book.id,
               chapterIndex: 0,
               chapterTitle: '第一章',
@@ -256,8 +258,8 @@ void main() {
         ];
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: ChapterScreen(
+          buildTestApp(
+            ChapterScreen(
               bookId: book.id,
               chapterIndex: 0,
               chapterTitle: '第一章',
@@ -282,8 +284,8 @@ void main() {
         final chapters = _createTestChapters(3);
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: ChapterScreen(
+          buildTestApp(
+            ChapterScreen(
               bookId: book.id,
               chapterIndex: 0,
               chapterTitle: '第一章',
@@ -304,8 +306,8 @@ void main() {
         final book = _createTestBook();
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: ChapterScreen(
+          buildTestApp(
+            ChapterScreen(
               bookId: book.id,
               chapterIndex: 0,
               chapterTitle: '第一章',
@@ -327,8 +329,8 @@ void main() {
         final chapters = _createTestChapters(3);
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: ChapterScreen(
+          buildTestApp(
+            ChapterScreen(
               bookId: book.id,
               chapterIndex: 0,
               chapterTitle: '第一章',
@@ -356,8 +358,8 @@ void main() {
         ).join();
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: ChapterScreen(
+          buildTestApp(
+            ChapterScreen(
               bookId: book.id,
               chapterIndex: 0,
               chapterTitle: '第一章',
@@ -390,8 +392,8 @@ void main() {
 
         final book = _createTestBook();
         await tester.pumpWidget(
-          MaterialApp(
-            home: ChapterScreen(
+          buildTestApp(
+            ChapterScreen(
               bookId: book.id,
               chapterIndex: 0,
               chapterTitle: '第一章',
@@ -409,7 +411,7 @@ void main() {
         expect(find.text('文字'), findsOneWidget);
         expect(find.text('行距'), findsOneWidget);
         expect(find.text('段距'), findsOneWidget);
-        expect(find.byTooltip('文字 重置'), findsOneWidget);
+        expect(find.byTooltip('重置文字'), findsOneWidget);
 
         // 未覆盖时应为默认字号 21
         expect(SettingsService().readerFontSizeOverride.value, isNull);
@@ -424,8 +426,8 @@ void main() {
 
         final book = _createTestBook();
         await tester.pumpWidget(
-          MaterialApp(
-            home: ChapterScreen(
+          buildTestApp(
+            ChapterScreen(
               bookId: book.id,
               chapterIndex: 0,
               chapterTitle: '第一章',
@@ -452,12 +454,12 @@ void main() {
         expect(SettingsService().readerFontSizeOverride.value, 19);
 
         // 重置 = 清除字号覆盖，回到原书字号 17
-        await tester.tap(find.byTooltip('文字 重置'));
+        await tester.tap(find.byTooltip('重置文字'));
         await tester.pumpAndSettle();
         expect(SettingsService().readerFontSizeOverride.value, isNull);
 
         // 段距重置 = 清除段距覆盖（行距覆盖不受影响）
-        await tester.tap(find.byTooltip('段距 重置'));
+        await tester.tap(find.byTooltip('重置段距'));
         await tester.pumpAndSettle();
         expect(SettingsService().readerParagraphSpacingOverride.value, isNull);
       });

@@ -72,4 +72,4 @@ flutter_intl:
   enabled: true
   arb_dir: lib/l10n
   template_arb_file: app_zh.arb
-  output_dir: lib/l10n/generated
+  output_dir: lib/l10n

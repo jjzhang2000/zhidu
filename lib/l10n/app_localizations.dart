@@ -504,6 +504,150 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Bookshelf cleared'**
   String get clearBookshelfDone;
+
+  /// Book details page title
+  ///
+  /// In en, this message translates to:
+  /// **'Book Details'**
+  String get bookDetailsTitle;
+
+  /// No chapters available hint
+  ///
+  /// In en, this message translates to:
+  /// **'No chapters available'**
+  String get noChaptersInfo;
+
+  /// Reader typography font size label
+  ///
+  /// In en, this message translates to:
+  /// **'Text'**
+  String get readerTypographyFontSize;
+
+  /// Reader typography line height label
+  ///
+  /// In en, this message translates to:
+  /// **'Line spacing'**
+  String get readerTypographyLineHeight;
+
+  /// Reader typography paragraph spacing label
+  ///
+  /// In en, this message translates to:
+  /// **'Paragraph spacing'**
+  String get readerTypographyParagraphSpacing;
+
+  /// Reader typography reset button
+  ///
+  /// In en, this message translates to:
+  /// **'Reset'**
+  String get readerTypographyReset;
+
+  /// Reader typography reset tooltip
+  ///
+  /// In en, this message translates to:
+  /// **'Reset {label}'**
+  String readerTypographyResetTooltip(String label);
+
+  /// Reader typography settings tooltip
+  ///
+  /// In en, this message translates to:
+  /// **'Typography settings'**
+  String get readerTypographySettings;
+
+  /// PDF page fit menu tooltip
+  ///
+  /// In en, this message translates to:
+  /// **'Page fit'**
+  String get readerPdfPageFit;
+
+  /// PDF fit page option
+  ///
+  /// In en, this message translates to:
+  /// **'Fit page'**
+  String get readerPdfFitContain;
+
+  /// PDF fit width option
+  ///
+  /// In en, this message translates to:
+  /// **'Fit width'**
+  String get readerPdfFitWidth;
+
+  /// Chapter loading hint
+  ///
+  /// In en, this message translates to:
+  /// **'Loading chapter...'**
+  String get readerLoadingChapter;
+
+  /// Chapter loading error title
+  ///
+  /// In en, this message translates to:
+  /// **'Something went wrong'**
+  String get readerErrorTitle;
+
+  /// Missing chapter content or file path
+  ///
+  /// In en, this message translates to:
+  /// **'No chapter content or file path provided'**
+  String get readerErrorNoContentOrPath;
+
+  /// Empty chapter content hint
+  ///
+  /// In en, this message translates to:
+  /// **'Chapter content is empty'**
+  String get readerErrorEmptyContent;
+
+  /// Chapter loading failure message
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to load chapter content: {error}'**
+  String readerErrorLoadFailed(String error);
+
+  /// Chapter index out of range message
+  ///
+  /// In en, this message translates to:
+  /// **'Chapter index out of range ({detail})'**
+  String readerErrorIndexOutOfRange(String detail);
+
+  /// Chapter too short for a summary
+  ///
+  /// In en, this message translates to:
+  /// **'Chapter is short, no summary needed'**
+  String get readerNoAbbreviationShort;
+
+  /// No summary available
+  ///
+  /// In en, this message translates to:
+  /// **'No summary yet'**
+  String get readerNoAbbreviation;
+
+  /// Book language equals translation language
+  ///
+  /// In en, this message translates to:
+  /// **'Book language matches the translation language'**
+  String get readerSameLanguageNoTranslation;
+
+  /// No translation needed hint
+  ///
+  /// In en, this message translates to:
+  /// **'No translation needed'**
+  String get readerNoTranslationNeeded;
+
+  /// Translation in progress hint
+  ///
+  /// In en, this message translates to:
+  /// **'Translating, this may take a few seconds...'**
+  String get readerTranslating;
+
+  /// PDF has no displayable pages
+  ///
+  /// In en, this message translates to:
+  /// **'This PDF has no displayable pages'**
+  String get pdfNoPages;
+
+  /// Failed to open PDF
+  ///
+  /// In en, this message translates to:
+  /// **'Unable to open the PDF file'**
+  String get pdfOpenFailed;
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

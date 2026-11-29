@@ -6,6 +6,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../l10n/app_localizations.dart';
 import '../models/book.dart';
 import '../services/book_service.dart';
 import '../services/parsers/book_format_parser.dart';
@@ -200,7 +201,7 @@ class _BookScreenState extends State<BookScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('书籍详情'),
+        title: Text(AppLocalizations.of(context)!.bookDetailsTitle),
         centerTitle: true,
       ),
       body: Column(
@@ -486,10 +487,10 @@ class _BookScreenState extends State<BookScreen> {
       );
     }
     if (_flatChapters.isEmpty) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(16.0),
-          child: Text('暂无章节信息'),
+          padding: const EdgeInsets.all(16.0),
+          child: Text(AppLocalizations.of(context)!.noChaptersInfo),
         ),
       );
     }

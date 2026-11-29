@@ -67,6 +67,30 @@
   "clearBookshelf": "Clear Bookshelf",
   "clearBookshelfConfirmation": "Are you sure you want to clear all books? This cannot be undone.",
   "clearBookshelfDone": "Bookshelf cleared",
+  "bookDetailsTitle": "Book Details",
+  "noChaptersInfo": "No chapters available",
+  "readerTypographyFontSize": "Text",
+  "readerTypographyLineHeight": "Line spacing",
+  "readerTypographyParagraphSpacing": "Paragraph spacing",
+  "readerTypographyReset": "Reset",
+  "readerTypographyResetTooltip": "Reset {label}",
+  "readerTypographySettings": "Typography settings",
+  "readerPdfPageFit": "Page fit",
+  "readerPdfFitContain": "Fit page",
+  "readerPdfFitWidth": "Fit width",
+  "readerLoadingChapter": "Loading chapter...",
+  "readerErrorTitle": "Something went wrong",
+  "readerErrorNoContentOrPath": "No chapter content or file path provided",
+  "readerErrorEmptyContent": "Chapter content is empty",
+  "readerErrorLoadFailed": "Failed to load chapter content: {error}",
+  "readerErrorIndexOutOfRange": "Chapter index out of range ({detail})",
+  "readerNoAbbreviationShort": "Chapter is short, no summary needed",
+  "readerNoAbbreviation": "No summary yet",
+  "readerSameLanguageNoTranslation": "Book language matches the translation language",
+  "readerNoTranslationNeeded": "No translation needed",
+  "readerTranslating": "Translating, this may take a few seconds...",
+  "pdfNoPages": "This PDF has no displayable pages",
+  "pdfOpenFailed": "Unable to open the PDF file",
   "@appTitle": {
     "description": "App title"
   },
@@ -259,5 +283,86 @@
   },
   "@clearBookshelfDone": {
     "description": "Bookshelf cleared hint"
+  },
+  "@bookDetailsTitle": {
+    "description": "Book details page title"
+  },
+  "@noChaptersInfo": {
+    "description": "No chapters available hint"
+  },
+  "@readerTypographyFontSize": {
+    "description": "Reader typography font size label"
+  },
+  "@readerTypographyLineHeight": {
+    "description": "Reader typography line height label"
+  },
+  "@readerTypographyParagraphSpacing": {
+    "description": "Reader typography paragraph spacing label"
+  },
+  "@readerTypographyReset": {
+    "description": "Reader typography reset button"
+  },
+  "@readerTypographyResetTooltip": {
+    "description": "Reader typography reset tooltip",
+    "placeholders": {
+      "label": { "type": "String" }
+    }
+  },
+  "@readerTypographySettings": {
+    "description": "Reader typography settings tooltip"
+  },
+  "@readerPdfPageFit": {
+    "description": "PDF page fit menu tooltip"
+  },
+  "@readerPdfFitContain": {
+    "description": "PDF fit page option"
+  },
+  "@readerPdfFitWidth": {
+    "description": "PDF fit width option"
+  },
+  "@readerLoadingChapter": {
+    "description": "Chapter loading hint"
+  },
+  "@readerErrorTitle": {
+    "description": "Chapter loading error title"
+  },
+  "@readerErrorNoContentOrPath": {
+    "description": "Missing chapter content or file path"
+  },
+  "@readerErrorEmptyContent": {
+    "description": "Empty chapter content hint"
+  },
+  "@readerErrorLoadFailed": {
+    "description": "Chapter loading failure message",
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "@readerErrorIndexOutOfRange": {
+    "description": "Chapter index out of range message",
+    "placeholders": {
+      "detail": { "type": "String" }
+    }
+  },
+  "@readerNoAbbreviationShort": {
+    "description": "Chapter too short for a summary"
+  },
+  "@readerNoAbbreviation": {
+    "description": "No summary available"
+  },
+  "@readerSameLanguageNoTranslation": {
+    "description": "Book language equals translation language"
+  },
+  "@readerNoTranslationNeeded": {
+    "description": "No translation needed hint"
+  },
+  "@readerTranslating": {
+    "description": "Translation in progress hint"
+  },
+  "@pdfNoPages": {
+    "description": "PDF has no displayable pages"
+  },
+  "@pdfOpenFailed": {
+    "description": "Failed to open PDF"
   }
 }

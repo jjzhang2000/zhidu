@@ -67,6 +67,30 @@
   "clearBookshelf": "本棚を空にする",
   "clearBookshelfConfirmation": "本棚のすべての書籍を削除しますか？この操作は取り消せません。",
   "clearBookshelfDone": "本棚を空にしました",
+  "bookDetailsTitle": "書籍の詳細",
+  "noChaptersInfo": "章の情報がありません",
+  "readerTypographyFontSize": "文字",
+  "readerTypographyLineHeight": "行間",
+  "readerTypographyParagraphSpacing": "段落間隔",
+  "readerTypographyReset": "リセット",
+  "readerTypographyResetTooltip": "{label}をリセット",
+  "readerTypographySettings": "レイアウト設定",
+  "readerPdfPageFit": "ページのフィット",
+  "readerPdfFitContain": "ページ全体",
+  "readerPdfFitWidth": "幅に合わせる",
+  "readerLoadingChapter": "章を読み込み中...",
+  "readerErrorTitle": "エラーが発生しました",
+  "readerErrorNoContentOrPath": "章の内容またはファイルパスが指定されていません",
+  "readerErrorEmptyContent": "章の内容が空です",
+  "readerErrorLoadFailed": "章の内容を読み込めませんでした：{error}",
+  "readerErrorIndexOutOfRange": "章インデックスが範囲外です（{detail}）",
+  "readerNoAbbreviationShort": "章が短いため要約は不要です",
+  "readerNoAbbreviation": "要約はまだありません",
+  "readerSameLanguageNoTranslation": "書籍の言語と翻訳先の言語が同じです",
+  "readerNoTranslationNeeded": "翻訳は不要です",
+  "readerTranslating": "翻訳中です。数秒かかる場合があります...",
+  "pdfNoPages": "この PDF には表示できるページがありません",
+  "pdfOpenFailed": "PDF ファイルを開けません",
   "@appTitle": {
     "description": "アプリのタイトル"
   },
@@ -123,6 +147,24 @@
   "@removedSuccessfully": {
     "placeholders": {
       "bookTitle": { "type": "String" }
+    }
+  },
+  "@readerTypographyResetTooltip": {
+    "description": "レイアウト設定-リセットボタンのツールチップ",
+    "placeholders": {
+      "label": { "type": "String" }
+    }
+  },
+  "@readerErrorLoadFailed": {
+    "description": "章の内容の読み込み失敗メッセージ",
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "@readerErrorIndexOutOfRange": {
+    "description": "章インデックスが範囲外のメッセージ",
+    "placeholders": {
+      "detail": { "type": "String" }
     }
   }
 }

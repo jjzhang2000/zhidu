@@ -28,7 +28,7 @@ void main() {
           buildTestApp(const AiConfigScreen()),
         );
 
-        expect(find.text('AI配置页面标题'), findsOneWidget);
+        expect(find.text('AI 配置'), findsOneWidget);
       });
 
       testWidgets('renders Scaffold with body', (WidgetTester tester) async {

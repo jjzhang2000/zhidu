@@ -584,7 +584,7 @@ erDiagram
 
 | 日期 | 更新内容 |
 |------|----------|
-| 2026-11-29 | PDF 深色模式压暗 — 页面为 pdfium 渲染位图（白底在图像内），新增 `pdfDarkModeDimFilter(Brightness)` 深色模式下整页 85% 亮度压暗（白底约 `#D9D9D9`，图片与底色保留轻微差异），浅色模式不处理；整页/全宽两条渲染分支统一经 `_dimForDarkMode()` 包裹；484 个测试通过 |
+| 2026-11-29 | 界面文案三语补齐 — 阅读页排版菜单、PDF 页面适配、加载/空/错误状态，以及书籍详情、目录空状态、PDF 视图错误全部改走 `AppLocalizations`；新增 24 个词条 ×3 语言（ARB 各 92 键）；`ChapterScreen` 错误改为 `_ReaderErrorKind + _errorDetail` 在 build 时取文案；`flutter_intl.output_dir` 对齐 `lib/l10n` 并由 `flutter gen-l10n` 生成；484 个测试通过 || 2026-11-29 | PDF 深色模式压暗 — 页面为 pdfium 渲染位图（白底在图像内），新增 `pdfDarkModeDimFilter(Brightness)` 深色模式下整页 85% 亮度压暗（白底约 `#D9D9D9`，图片与底色保留轻微差异），浅色模式不处理；整页/全宽两条渲染分支统一经 `_dimForDarkMode()` 包裹；484 个测试通过 |
 | 2026-11-29 | PDF 页面适配（整页／全宽）与全宽页内滚动 — PDF 原文页 AppBar `format_size` 改为「页面适配」菜单（整页／全宽，当前项对勾）；全宽按窗宽等比缩放、每页独立滚动控制器，页高于窗口时页内纵向滚动；滚轮/↑↓/PgUp PgDn 在全宽下滚动页内（到边界需停留 350ms 再滚动才翻页，防快速滚动跳跃），整页下仍翻页；←→ 与点击左/右 1/3 两种模式都翻页；适配方式持久化到 `settings.json`（启动时恢复）；482 个测试通过 |
 | 2026-11-29 | PDF 分层阅读改造 — ①`PdfParser` 书签大纲优先生成章节（`loadOutline()` → `chaptersFromOutline()`，多级/同页去重、区间不重叠），无大纲回退文本探测（`chaptersFromPageTexts()`，扫描版单章）；②新增 `PdfReadingView` + `PdfReadingController`（整页 contain + 5% 量化、文档只打开一次、全书页码、方向键/滚轮/滑动越界翻页、底部 当前页/总页数）；③`ChapterScreen` PDF 分支改按全书页码同步章节、目录跳页、保存位置与进度，译文先按当前页所属章节提取文本，删除 `PdfDocumentViewBuilder` 与底部 `<` `>`；④修复点击翻页失效：从「按整个视图三等分」改为「按页面实际显示范围三等分」（`pdfPageHorizontalSpan`/`pdfClickTurnDelta`），页面外留白按所在侧处理，472 个测试通过 |
 | 2026-11-28 | 目录图片项通用插入为独立页 — `EpubParser._injectImageTocEntries()` 把目录中指向图片的条目（未必首项）注入为合成章节，位于上一项与下一项之间；`getChapterContent(Merged)` 渲染单图页；分页层显式认定「1 图片条目 = 1 页」并跳过测量（与像素尺寸无关），`PagedReadingView` 以 `BoxFit.contain` 等比填充整页；图片即普通章节，参与分页/翻页/页码/目录跳转；`getOpeningContent()` 界定前置页时跳过图片章节，避免整本书被当成开头页而重复 |

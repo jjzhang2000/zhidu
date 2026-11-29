@@ -75,6 +75,8 @@ lib/
 
 ### 版本历史
 
+**2026-11-29**: 界面文案三语补齐（P0/P1）— ①`aiConfigScreenTitle` 中文占位「AI配置页面标题」改为「AI 配置」；②新增 24 个词条（书籍详情/空章节、阅读排版菜单「文字/行距/段距/重置」、PDF「页面适配/整页/全宽」、加载/空/错误状态、缩写与译文提示、PDF 视图错误），三语 ARB 各 92 键、键集合一致且无重复；③`ChapterScreen` 错误状态由 `String? _error` 重构为 `_ReaderErrorKind? + _errorDetail`，错误文案在 build 时按当前语言生成（修复 initState 中查询本地化会触发断言的问题），并补齐「章节索引超出范围」；④`BookScreen`/`ChapterDirectory`/`PdfReadingView` 改走 `AppLocalizations`，并修复 PDF 0 页时专用提示被通用文案覆盖的问题；⑤`pubspec.yaml` 的 `flutter_intl.output_dir` 由 `lib/l10n/generated` 对齐为 `lib/l10n`，本地化文件改由 `flutter gen-l10n` 生成（三语各 92 个声明，无缺失/重复）；界面测试改用 `buildTestApp` 提供本地化；`flutter analyze lib` 无告警、484 个测试通过
+
 **2026-11-29**: PDF 深色模式压暗 — PDF 页面是 pdfium 渲染的位图（白底已烘焙进图像，无法单独替换纸面底色），新增 `pdfDarkModeDimFilter(Brightness)`：深色模式对整页套 85% 亮度 `ColorFilter.matrix`（白底约变为 `#D9D9D9`，图片与压暗后的底色保留轻微差异），浅色模式返回 null 不处理；整页/全宽两条渲染分支（含加载前白底占位）统一经 `_dimForDarkMode()` 包裹，主题切换随 `Theme.of(context)` 重建；新增 2 个用例，`flutter analyze lib` 无告警、484 个测试通过
 
 **2026-11-29**: PDF 页面适配（整页／全宽）与全宽页内滚动 — ①`ChapterScreen` PDF 原文页 AppBar 的 `format_size` 按钮改为「页面适配」菜单，两个选项「整页」「全宽」（当前项显示对勾，仅在本次阅读内生效）；EPUB 与 PDF 其他 Tab 仍为文本排版菜单；②`PdfReadingView` 新增 `PdfPageFitMode{contain,width}`：整页沿用 contain 居中；全宽按窗口宽度等比缩放（`pdfPageHorizontalSpan` 支持两套几何），每页独立 `ScrollController` + `NeverScrollableScrollPhysics`，页面高于窗口时页内纵向滚动，切换适配方式时延后释放旧滚动控制器；③全宽下滚轮、↑↓、PgUp/PgDn 改走 `_scrollVertically`（`pdfVerticalScrollTarget` 求滚动目标，PgUp/PgDn 约一屏），到达页边界不立即翻页，需继续滚动且距首次到边界超过 350ms 才翻页（`pdfBoundaryTurnDecision`：方向改变重新计时、翻页或离开边界后重置），避免快速滚动时突然跳跃翻页；整页下这些输入仍为翻页；←→ 与点击左/右 1/3 两种模式都翻页；④适配方式持久化到 `settings.json`（`AppSettings.readerPdfFitMode` + `SettingsService.pdfPageFitMode` 通知与 `setPdfPageFitMode`，`ChapterScreen` 启动时读取恢复）；⑤新增 10 个用例（宽度适配几何、页内滚动、边界防误翻），`flutter analyze lib` 无告警、482 个测试通过

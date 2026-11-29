@@ -10,6 +10,8 @@ import 'package:zhidu/screens/chapter_screen.dart';
 import 'package:zhidu/services/parsers/book_format_parser.dart';
 import 'package:zhidu/services/parsers/epub_parser.dart';
 
+import '../helpers/test_app.dart';
+
 /// 1x1 透明 PNG，用于图片链接用例
 final Uint8List _pngBytes = Uint8List.fromList(<int>[
   0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, //
@@ -53,8 +55,8 @@ void main() {
     final tocIndex = chapters.indexWhere((c) => c.title == '目录');
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: ChapterScreen(
+      buildTestApp(
+        ChapterScreen(
           bookId: 'link_nav_test',
           chapterIndex: tocIndex,
           chapterTitle: '目录',
@@ -102,8 +104,8 @@ void main() {
     final tocIndex = chapters.indexWhere((c) => c.title == '目录');
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: ChapterScreen(
+      buildTestApp(
+        ChapterScreen(
           bookId: 'img_link_test',
           chapterIndex: tocIndex,
           chapterTitle: '目录',

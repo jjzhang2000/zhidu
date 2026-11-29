@@ -8,6 +8,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+
+import '../l10n/app_localizations.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:pdfrx/pdfrx.dart';
@@ -365,7 +367,7 @@ class _PdfReadingViewState extends State<PdfReadingView>
       final totalPages = document.pages.length;
       if (totalPages == 0) {
         await document.dispose();
-        setState(() => _error = 'PDF 没有可显示的页面');
+        setState(() => _error = AppLocalizations.of(context)!.pdfNoPages);
         return;
       }
       final initialPage = widget.controller.currentPage.clamp(1, totalPages);
@@ -509,15 +511,20 @@ class _PdfReadingViewState extends State<PdfReadingView>
   Widget build(BuildContext context) {
     super.build(context);
 
+    final loc = AppLocalizations.of(context)!;
     final document = _document;
     if (_error != null) {
-      return Center(child: _buildMessage('无法打开 PDF 文件'));
+      return Center(
+        child: _buildMessage(
+          _error is String ? _error as String : loc.pdfOpenFailed,
+        ),
+      );
     }
     if (document == null) {
       return const Center(child: CircularProgressIndicator());
     }
     if (document.pages.isEmpty) {
-      return Center(child: _buildMessage('PDF 没有可显示的页面'));
+      return Center(child: _buildMessage(loc.pdfNoPages));
     }
 
     return Listener(

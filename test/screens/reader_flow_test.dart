@@ -10,6 +10,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zhidu/models/chapter.dart';
 import 'package:zhidu/screens/chapter_screen.dart';
+
+import '../helpers/test_app.dart';
 import 'package:zhidu/services/parsers/book_format_parser.dart';
 import 'package:zhidu/services/parsers/epub_parser.dart';
 import 'package:zhidu/widgets/paged_reading_view.dart';
@@ -149,8 +151,8 @@ void main() {
     // 使用第 2 章（第一章正文），其 HTML 约 174KB，可稳定分出多页
     const startIndex = 1;
     await tester.pumpWidget(
-      MaterialApp(
-        home: ChapterScreen(
+      buildTestApp(
+        ChapterScreen(
           bookId: 'reader_flow',
           chapterIndex: startIndex,
           chapterTitle: top[startIndex].title,
@@ -207,8 +209,8 @@ void main() {
 
     // 从第一个顶层章节（第一章）开始，其首页继续向前翻应回到开头页末页
     await tester.pumpWidget(
-      MaterialApp(
-        home: ChapterScreen(
+      buildTestApp(
+        ChapterScreen(
           bookId: 'reader_flow_opening',
           chapterIndex: 0,
           chapterTitle: top[0].title,
@@ -256,8 +258,8 @@ void main() {
     final top = chapters.where((c) => c.level == 0).toList();
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: ChapterScreen(
+      buildTestApp(
+        ChapterScreen(
           bookId: 'reader_flow_opening_guard',
           chapterIndex: 0,
           chapterTitle: top.first.title,

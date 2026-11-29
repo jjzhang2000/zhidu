@@ -10,6 +10,8 @@ import 'package:zhidu/services/parsers/book_format_parser.dart';
 import 'package:zhidu/models/reader_typography.dart';
 import 'package:zhidu/services/parsers/rendered_content.dart';
 
+import '../helpers/test_app.dart';
+
 class _FakePathProvider extends PathProviderPlatform {
   @override
   Future<String?> getApplicationDocumentsPath() async =>
@@ -125,8 +127,8 @@ void main() {
       final book = _createTestBook();
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: BookScreen(book: book),
+        buildTestApp(
+          BookScreen(book: book),
         ),
       );
 
@@ -140,8 +142,8 @@ void main() {
       final book = _createTestBook(title: 'My Test Book');
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: BookScreen(book: book),
+        buildTestApp(
+          BookScreen(book: book),
         ),
       );
 
@@ -155,8 +157,8 @@ void main() {
       final book = _createTestBook(author: 'John Doe');
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: BookScreen(book: book),
+        buildTestApp(
+          BookScreen(book: book),
         ),
       );
 
@@ -171,8 +173,8 @@ void main() {
       final book = _createTestBook();
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: BookScreen(book: book),
+        buildTestApp(
+          BookScreen(book: book),
         ),
       );
 
@@ -186,8 +188,8 @@ void main() {
       final book = _createTestBook();
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: BookScreen(book: book),
+        buildTestApp(
+          BookScreen(book: book),
         ),
       );
 
@@ -207,8 +209,8 @@ void main() {
       final book = _createTestBook();
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: BookScreen(book: book),
+        buildTestApp(
+          BookScreen(book: book),
         ),
       );
 
@@ -229,8 +231,8 @@ void main() {
       final book = _createTestBook();
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: BookScreen(book: book),
+        buildTestApp(
+          BookScreen(book: book),
         ),
       );
 
@@ -253,8 +255,8 @@ void main() {
       final book = _createTestBook();
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: BookScreen(book: book),
+        buildTestApp(
+          BookScreen(book: book),
         ),
       );
 
@@ -291,8 +293,8 @@ void main() {
       final book = _createTestBook();
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: BookScreen(book: book),
+        buildTestApp(
+          BookScreen(book: book),
         ),
       );
 
@@ -310,8 +312,8 @@ void main() {
       final book = _createTestBook();
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: BookScreen(book: book),
+        buildTestApp(
+          BookScreen(book: book),
         ),
       );
 
@@ -325,8 +327,8 @@ void main() {
       final book = _createTestBook();
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: BookScreen(book: book),
+        buildTestApp(
+          BookScreen(book: book),
         ),
       );
 
@@ -341,8 +343,8 @@ void main() {
       final book = _createTestBook();
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: BookScreen(book: book),
+        buildTestApp(
+          BookScreen(book: book),
         ),
       );
 
@@ -356,8 +358,8 @@ void main() {
       final book = _createTestBook();
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: BookScreen(book: book),
+        buildTestApp(
+          BookScreen(book: book),
         ),
       );
 

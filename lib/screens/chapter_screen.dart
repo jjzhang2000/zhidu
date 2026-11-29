@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:tategaki/tategaki.dart';
+import '../l10n/app_localizations.dart';
 import '../models/app_settings.dart';
 import '../models/chapter.dart';
 import '../models/book.dart';
@@ -29,6 +30,9 @@ import '../widgets/paged_reader_controller.dart';
 import '../widgets/paged_reading_view.dart';
 import '../widgets/pdf_reading_view.dart';
 import '../widgets/svg_widget_factory.dart';
+
+/// 阅读页错误类型（具体文案在展示时按当前语言生成）
+enum _ReaderErrorKind { noContentOrPath, emptyContent, indexOutOfRange, loadFailed }
 
 /// 滚动位置锚点
 class ScrollAnchor {
@@ -117,7 +121,9 @@ class _ChapterScreenState extends State<ChapterScreen>
   Chapter? _summaryChapter;
 
   /// 错误信息
-  String? _error;
+  /// 当前错误类型与详情（错误文案在展示时按当前语言生成）
+  _ReaderErrorKind? _errorKind;
+  String? _errorDetail;
 
   /// 是否正在加载章节内容（首次进入时的整页加载）
   bool _isLoadingContent = false;
@@ -425,7 +431,7 @@ class _ChapterScreenState extends State<ChapterScreen>
 
     if (!mounted) return;
     setState(() {
-      _error = '未提供章节内容或文件路径';
+      _errorKind = _ReaderErrorKind.noContentOrPath;
       _isLoadingContent = false;
     });
   }
@@ -484,7 +490,8 @@ class _ChapterScreenState extends State<ChapterScreen>
       _translationContent = null;
       _streamingTranslation = '';
       _isTranslating = false;
-      _error = null;
+      _errorKind = null;
+      _errorDetail = null;
       _content = '';
       _contentTooShort = false;
     });
@@ -649,8 +656,8 @@ class _ChapterScreenState extends State<ChapterScreen>
           _currentIndex >= topLevelChapters.length) {
         if (!mounted) return;
         setState(() {
-          _error =
-              '章节索引超出范围: $_currentIndex, 总章节数: ${topLevelChapters.length}';
+          _errorKind = _ReaderErrorKind.indexOutOfRange;
+          _errorDetail = '$_currentIndex/${topLevelChapters.length}';
           _isLoadingContent = false;
         });
         return;
@@ -680,7 +687,7 @@ class _ChapterScreenState extends State<ChapterScreen>
       if (rendered == null || rendered.html.isEmpty) {
         if (!mounted) return;
         setState(() {
-          _error = '章节内容为空';
+          _errorKind = _ReaderErrorKind.emptyContent;
           _isLoadingContent = false;
         });
         return;
@@ -709,7 +716,8 @@ class _ChapterScreenState extends State<ChapterScreen>
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = '加载章节内容失败: $e';
+        _errorKind = _ReaderErrorKind.loadFailed;
+        _errorDetail = '$e';
         _isLoadingContent = false;
       });
     }
@@ -1055,13 +1063,14 @@ class _ChapterScreenState extends State<ChapterScreen>
 
   /// 排版设置菜单（文字 / 行距 / 段距 三组，各含 +、-、重置）
   Widget _buildTypographyMenu() {
+    final loc = AppLocalizations.of(context)!;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           _buildTypographyRow(
-            '文字',
+            loc.readerTypographyFontSize,
             Icons.text_fields,
             onIncrease: () => _adjustFontSize(2),
             onDecrease: () => _adjustFontSize(-2),
@@ -1070,7 +1079,7 @@ class _ChapterScreenState extends State<ChapterScreen>
           ),
           const Divider(height: 10),
           _buildTypographyRow(
-            '行距',
+            loc.readerTypographyLineHeight,
             Icons.format_line_spacing,
             onIncrease: () => _adjustLineHeight(0.1),
             onDecrease: () => _adjustLineHeight(-0.1),
@@ -1078,7 +1087,7 @@ class _ChapterScreenState extends State<ChapterScreen>
           ),
           const Divider(height: 10),
           _buildTypographyRow(
-            '段距',
+            loc.readerTypographyParagraphSpacing,
             Icons.space_bar,
             onIncrease: () => _adjustParagraphSpacing(0.2),
             onDecrease: () => _adjustParagraphSpacing(-0.2),
@@ -1092,6 +1101,7 @@ class _ChapterScreenState extends State<ChapterScreen>
 
   /// PDF 页面适配菜单（整页适配 / 宽度适配）
   Widget _buildPdfFitMenu() {
+    final loc = AppLocalizations.of(context)!;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       child: Column(
@@ -1099,12 +1109,12 @@ class _ChapterScreenState extends State<ChapterScreen>
         children: [
           _buildPdfFitItem(
             PdfPageFitMode.contain,
-            '整页',
+            loc.readerPdfFitContain,
             Icons.fit_screen,
           ),
           _buildPdfFitItem(
             PdfPageFitMode.width,
-            '全宽',
+            loc.readerPdfFitWidth,
             Icons.swap_horiz,
           ),
         ],
@@ -1136,6 +1146,7 @@ class _ChapterScreenState extends State<ChapterScreen>
     required VoidCallback onDecrease,
     required VoidCallback onReset,
   }) {
+    final loc = AppLocalizations.of(context)!;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1163,7 +1174,7 @@ class _ChapterScreenState extends State<ChapterScreen>
           icon: const Icon(Icons.settings_backup_restore),
           iconSize: 18,
           visualDensity: VisualDensity.compact,
-          tooltip: '$label 重置',
+          tooltip: loc.readerTypographyResetTooltip(label),
           onPressed: onReset,
         ),
       ],
@@ -1172,6 +1183,7 @@ class _ChapterScreenState extends State<ChapterScreen>
 
   @override
   Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context)!;
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -1192,7 +1204,7 @@ class _ChapterScreenState extends State<ChapterScreen>
             MenuAnchor(
               builder: (context, controller, child) => IconButton(
                 icon: const Icon(Icons.format_size),
-                tooltip: '页面适配',
+                tooltip: loc.readerPdfPageFit,
                 onPressed: () =>
                     controller.isOpen ? controller.close() : controller.open(),
               ),
@@ -1202,7 +1214,7 @@ class _ChapterScreenState extends State<ChapterScreen>
             MenuAnchor(
               builder: (context, controller, child) => IconButton(
                 icon: const Icon(Icons.format_size),
-                tooltip: '排版设置',
+                tooltip: loc.readerTypographySettings,
                 onPressed: () =>
                     controller.isOpen ? controller.close() : controller.open(),
               ),
@@ -1238,7 +1250,7 @@ class _ChapterScreenState extends State<ChapterScreen>
       return _buildLoadingView();
     }
 
-    if (_error != null && _content.isEmpty) {
+    if (_errorKind != null && _content.isEmpty) {
       return _buildErrorView();
     }
 
@@ -1255,7 +1267,7 @@ class _ChapterScreenState extends State<ChapterScreen>
           const CircularProgressIndicator(),
           const SizedBox(height: 16),
           Text(
-            '正在加载章节内容...',
+            AppLocalizations.of(context)!.readerLoadingChapter,
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
@@ -1267,6 +1279,16 @@ class _ChapterScreenState extends State<ChapterScreen>
 
   /// 构建错误视图
   Widget _buildErrorView() {
+    final loc = AppLocalizations.of(context)!;
+    final message = switch (_errorKind) {
+      _ReaderErrorKind.noContentOrPath => loc.readerErrorNoContentOrPath,
+      _ReaderErrorKind.emptyContent => loc.readerErrorEmptyContent,
+      _ReaderErrorKind.indexOutOfRange =>
+        loc.readerErrorIndexOutOfRange(_errorDetail ?? ''),
+      _ReaderErrorKind.loadFailed =>
+        loc.readerErrorLoadFailed(_errorDetail ?? ''),
+      null => '',
+    };
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
@@ -1280,7 +1302,7 @@ class _ChapterScreenState extends State<ChapterScreen>
             ),
             const SizedBox(height: 16),
             Text(
-              '出错了',
+              loc.readerErrorTitle,
               style: Theme.of(context).textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.bold,
                     color: Theme.of(context).colorScheme.onSurface,
@@ -1288,7 +1310,7 @@ class _ChapterScreenState extends State<ChapterScreen>
             ),
             const SizedBox(height: 8),
             Text(
-              _error!,
+              message,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
@@ -1429,7 +1451,8 @@ class _ChapterScreenState extends State<ChapterScreen>
         _translationContent = null;
         _streamingTranslation = '';
         _isTranslating = false;
-        _error = null;
+        _errorKind = null;
+        _errorDetail = null;
         _content = '';
         _contentTooShort = false;
       });
@@ -1657,7 +1680,7 @@ class _ChapterScreenState extends State<ChapterScreen>
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Text(
-          '章节较短，无需缩写',
+          AppLocalizations.of(context)!.readerNoAbbreviationShort,
           style: Theme.of(context)
               .textTheme
               .bodyLarge
@@ -1701,7 +1724,7 @@ class _ChapterScreenState extends State<ChapterScreen>
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Text(
-          '暂无缩写',
+          AppLocalizations.of(context)!.readerNoAbbreviation,
           style: Theme.of(context)
               .textTheme
               .bodyLarge
@@ -1737,6 +1760,7 @@ class _ChapterScreenState extends State<ChapterScreen>
 
   /// 构建译文视图
   Widget _buildTranslationView() {
+    final loc = AppLocalizations.of(context)!;
     // 如果译文Tab被禁用，显示提示
     if (_translationTabDisabled) {
       return Center(
@@ -1749,14 +1773,14 @@ class _ChapterScreenState extends State<ChapterScreen>
                   size: 64, color: Theme.of(context).colorScheme.outline),
               const SizedBox(height: 16),
               Text(
-                '书籍语言与译文语言相同',
+                loc.readerSameLanguageNoTranslation,
                 style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
               ),
               const SizedBox(height: 8),
               Text(
-                '无需翻译',
+                loc.readerNoTranslationNeeded,
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       color: Theme.of(context).colorScheme.outline,
                     ),
@@ -1788,7 +1812,7 @@ class _ChapterScreenState extends State<ChapterScreen>
             const CircularProgressIndicator(),
             const SizedBox(height: 16),
             Text(
-              '翻译中，可能需要几秒钟...',
+              loc.readerTranslating,
               style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
@@ -2063,7 +2087,8 @@ class _ChapterScreenState extends State<ChapterScreen>
       _translationContent = null;
       _streamingTranslation = '';
       _isTranslating = false;
-      _error = null;
+      _errorKind = null;
+      _errorDetail = null;
     });
     _checkContentLength();
     final target = lastPage ? PagedOpenTarget.last : PagedOpenTarget.first;
@@ -2145,7 +2170,8 @@ class _ChapterScreenState extends State<ChapterScreen>
       _translationContent = null;
       _streamingTranslation = '';
       _isTranslating = false;
-      _error = null;
+      _errorKind = null;
+      _errorDetail = null;
     });
 
     final paginator = _paginator;

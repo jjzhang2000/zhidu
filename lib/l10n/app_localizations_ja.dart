@@ -219,4 +219,82 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get clearBookshelfDone => '本棚を空にしました';
+
+  @override
+  String get bookDetailsTitle => '書籍の詳細';
+
+  @override
+  String get noChaptersInfo => '章の情報がありません';
+
+  @override
+  String get readerTypographyFontSize => '文字';
+
+  @override
+  String get readerTypographyLineHeight => '行間';
+
+  @override
+  String get readerTypographyParagraphSpacing => '段落間隔';
+
+  @override
+  String get readerTypographyReset => 'リセット';
+
+  @override
+  String readerTypographyResetTooltip(String label) {
+    return '$labelをリセット';
+  }
+
+  @override
+  String get readerTypographySettings => 'レイアウト設定';
+
+  @override
+  String get readerPdfPageFit => 'ページのフィット';
+
+  @override
+  String get readerPdfFitContain => 'ページ全体';
+
+  @override
+  String get readerPdfFitWidth => '幅に合わせる';
+
+  @override
+  String get readerLoadingChapter => '章を読み込み中...';
+
+  @override
+  String get readerErrorTitle => 'エラーが発生しました';
+
+  @override
+  String get readerErrorNoContentOrPath => '章の内容またはファイルパスが指定されていません';
+
+  @override
+  String get readerErrorEmptyContent => '章の内容が空です';
+
+  @override
+  String readerErrorLoadFailed(String error) {
+    return '章の内容を読み込めませんでした：$error';
+  }
+
+  @override
+  String readerErrorIndexOutOfRange(String detail) {
+    return '章インデックスが範囲外です（$detail）';
+  }
+
+  @override
+  String get readerNoAbbreviationShort => '章が短いため要約は不要です';
+
+  @override
+  String get readerNoAbbreviation => '要約はまだありません';
+
+  @override
+  String get readerSameLanguageNoTranslation => '書籍の言語と翻訳先の言語が同じです';
+
+  @override
+  String get readerNoTranslationNeeded => '翻訳は不要です';
+
+  @override
+  String get readerTranslating => '翻訳中です。数秒かかる場合があります...';
+
+  @override
+  String get pdfNoPages => 'この PDF には表示できるページがありません';
+
+  @override
+  String get pdfOpenFailed => 'PDF ファイルを開けません';
 }
