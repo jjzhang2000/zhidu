@@ -274,6 +274,16 @@ void main() {
     });
   });
 
+  group('PDF 阅读视图：深色模式压暗', () {
+    test('浅色模式不压暗页面', () {
+      expect(pdfDarkModeDimFilter(Brightness.light), isNull);
+    });
+
+    test('深色模式返回压暗滤镜', () {
+      expect(pdfDarkModeDimFilter(Brightness.dark), isNotNull);
+    });
+  });
+
   group('PDF 页码、章节与进度', () {
     final chapters = [
       chapterAt(0, 1, 9),

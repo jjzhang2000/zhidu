@@ -133,6 +133,21 @@ Size quantizedPdfPageSize(
 /// 页边距（页面渲染与点击区域判定共用，保证几何一致）
 const _pdfPagePadding = EdgeInsets.symmetric(horizontal: 16, vertical: 12);
 
+/// 深色模式下 PDF 页面整体的压暗滤镜
+///
+/// 页面图像由 pdfium 渲染（白底已包含在图像中），无法只压暗纸面背景，
+/// 因此对整页做等比压暗（亮度 85%，白底约变为 #D9D9D9）：既降低阅读亮度，
+/// 又让图片与压暗后的底色保持轻微差异。浅色模式返回 null（不做处理）。
+ColorFilter? pdfDarkModeDimFilter(Brightness brightness) {
+  if (brightness != Brightness.dark) return null;
+  return const ColorFilter.matrix(<double>[
+    0.85, 0, 0, 0, 0,
+    0, 0.85, 0, 0, 0,
+    0, 0, 0.85, 0, 0,
+    0, 0, 0, 1, 0,
+  ]);
+}
+
 /// 页面在视图中水平显示范围（整页 contain 且居中）
 ///
 /// 点击翻页按「页面实际显示范围」的三分之一判定，而不是整个视图：
@@ -567,12 +582,14 @@ class _PdfReadingViewState extends State<PdfReadingView>
     if (widget.fitMode == PdfPageFitMode.contain) {
       return Padding(
         padding: _pdfPagePadding,
-        child: PdfPageView(
-          document: document,
-          pageNumber: index + 1,
-          backgroundColor: Colors.white,
-          pageSizeCallback: (biggestSize, page, rotationOverride) =>
-              quantizedPdfPageSize(biggestSize, page.width, page.height),
+        child: _dimForDarkMode(
+          PdfPageView(
+            document: document,
+            pageNumber: index + 1,
+            backgroundColor: Colors.white,
+            pageSizeCallback: (biggestSize, page, rotationOverride) =>
+                quantizedPdfPageSize(biggestSize, page.width, page.height),
+          ),
         ),
       );
     }
@@ -590,15 +607,24 @@ class _PdfReadingViewState extends State<PdfReadingView>
       child: SizedBox(
         width: span.width,
         height: span.width * page.height / page.width,
-        child: PdfPageView(
-          document: document,
-          pageNumber: index + 1,
-          backgroundColor: Colors.white,
-          pageSizeCallback: (biggestSize, page, rotationOverride) =>
-              quantizedPdfPageSize(biggestSize, page.width, page.height),
+        child: _dimForDarkMode(
+          PdfPageView(
+            document: document,
+            pageNumber: index + 1,
+            backgroundColor: Colors.white,
+            pageSizeCallback: (biggestSize, page, rotationOverride) =>
+                quantizedPdfPageSize(biggestSize, page.width, page.height),
+          ),
         ),
       ),
     );
+  }
+
+  /// 深色模式下压暗页面（浅色模式原样返回）
+  Widget _dimForDarkMode(Widget child) {
+    final filter = pdfDarkModeDimFilter(Theme.of(context).brightness);
+    if (filter == null) return child;
+    return ColorFiltered(colorFilter: filter, child: child);
   }
 
   Widget _buildMessage(String message) {
