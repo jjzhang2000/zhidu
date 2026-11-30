@@ -80,6 +80,13 @@ abstract class BookFormatParser {
   /// 这类按页码阅读的格式）返回 null，由调用方从第一章 / 第 1 页开始。
   Future<RenderedContent?> getOpeningContent(String filePath);
 
+  /// 判断书籍是否为扫描版（无有效文本层）
+  ///
+  /// 依据页面可抽取的文字量判断：扫描件每页几乎抽不到文字，文字版每页有
+  /// 几百上千字符。仅对 PDF 等按页渲染的格式有意义，文本格式（EPUB）返回
+  /// null 表示不适用；返回 null 也表示检测失败，调用方不做缓存。
+  Future<bool?> detectIsScanned(String filePath) async => null;
+
   /// 读取章节文件中指定 id 锚点元素的可见文本
   ///
   /// 用于「链接指向 `文件#锚点`」时定位到锚点所在位置：分页渲染会丢弃元素 id，

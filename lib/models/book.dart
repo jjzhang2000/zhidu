@@ -58,6 +58,13 @@ class Book {
   /// 出版时间（从 OPF 元数据中获取）
   final String? publishDate;
 
+  /// 是否为扫描版（无有效文本层，仅图像页）
+  ///
+  /// 仅对 PDF 等按页渲染的格式有意义：`null` 表示尚未检测，`true`/`false`
+  /// 表示首次解析时依据文本层判定并持久化的结果。扫描版没有可抽取的文字，
+  /// 阅读页据此隐藏缩写与译文 Tab。
+  final bool? isScanned;
+
   Book({
     required this.id,
     required this.title,
@@ -74,6 +81,7 @@ class Book {
     this.language,
     this.publisher,
     this.publishDate,
+    this.isScanned,
   });
 
   /// 创建副本，可选地修改部分字段
@@ -93,6 +101,7 @@ class Book {
     String? language,
     String? publisher,
     String? publishDate,
+    bool? isScanned,
   }) {
     return Book(
       id: id ?? this.id,
@@ -110,6 +119,7 @@ class Book {
       language: language ?? this.language,
       publisher: publisher ?? this.publisher,
       publishDate: publishDate ?? this.publishDate,
+      isScanned: isScanned ?? this.isScanned,
     );
   }
 
@@ -131,6 +141,7 @@ class Book {
       'language': language,
       'publisher': publisher,
       'publishDate': publishDate,
+      'isScanned': isScanned,
     };
   }
 
@@ -157,6 +168,7 @@ class Book {
       language: json['language'],
       publisher: json['publisher'],
       publishDate: json['publishDate'],
+      isScanned: json['isScanned'] as bool?,
     );
   }
 }

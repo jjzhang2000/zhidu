@@ -15,6 +15,7 @@ Book _createTestBook({
   String title = 'Test Book',
   BookFormat format = BookFormat.epub,
   String? language,
+  bool? isScanned,
 }) {
   return Book(
     id: id,
@@ -25,6 +26,7 @@ Book _createTestBook({
     totalChapters: 3,
     addedAt: DateTime(2024, 1, 1),
     language: language,
+    isScanned: isScanned,
   );
 }
 
@@ -305,6 +307,29 @@ void main() {
 
         expect(find.byIcon(Icons.auto_awesome), findsOneWidget);
         expect(find.byIcon(Icons.translate), findsOneWidget);
+      });
+
+      testWidgets('扫描版 PDF（即使 AI 已配置）隐藏缩写与译文 Tab',
+          (WidgetTester tester) async {
+        SettingsService.resetForTest();
+        addTearDown(SettingsService.resetForTest);
+        AIService.resetForTest();
+        addTearDown(AIService.resetForTest);
+        AIService().updateConfig(
+          AiSettings(provider: 'ollama', baseUrl: 'http://localhost:11434'),
+        );
+        await SettingsService().updateLanguageSettings(
+          LanguageSettings(languageMode: 'manual'),
+        );
+
+        await pumpWithBook(
+          tester,
+          _createTestBook(format: BookFormat.pdf, language: 'en', isScanned: true),
+        );
+
+        expect(find.byIcon(Icons.auto_awesome), findsNothing);
+        expect(find.byIcon(Icons.translate), findsNothing);
+        expect(find.byIcon(Icons.toc), findsOneWidget);
       });
     });
 

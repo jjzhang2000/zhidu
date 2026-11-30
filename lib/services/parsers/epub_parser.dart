@@ -1271,6 +1271,10 @@ class EpubParser implements BookFormatParser {
     }
   }
 
+  /// EPUB 为文本格式，不存在扫描版，返回 null 表示不适用
+  @override
+  Future<bool?> detectIsScanned(String filePath) async => null;
+
   /// 探针 HTML：用书籍 CSS 计算正文与段落的实际样式（静态方法，可跨 isolate）
   static ReaderTypography? _probeTypography(Uint8List bytes) {
     final archive = ZipDecoder().decodeBytes(bytes);

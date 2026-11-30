@@ -57,6 +57,9 @@ class _BookScreenState extends State<BookScreen> {
   /// 书籍自身排版（字号/行距/段距），用于阅读页起步值与「重置」目标
   ReaderTypography? _bookTypography;
 
+  /// 首次解析时进行的扫描版检测任务（打开阅读前需等待其完成）
+  Future<void>? _scannedDetection;
+
   @override
   void initState() {
     super.initState();
@@ -98,6 +101,11 @@ class _BookScreenState extends State<BookScreen> {
       });
       // 章节已缓存时排版信息在后台补充（用于阅读页起步值与重置）
       _loadTypographyInBackground();
+      // 上次未完成检测（如检测失败）时补做扫描版判定
+      final cachedParser = FormatRegistry.getParser('.${_book.format.name}');
+      if (cachedParser != null) {
+        _scannedDetection = _detectScannedIfNeeded(cachedParser);
+      }
       return;
     }
 
@@ -118,6 +126,8 @@ class _BookScreenState extends State<BookScreen> {
       // 先解析章节结构并显示（EPUB 解析已在后台 isolate 完成，不阻塞转场动画）
       // 原始排版与章节并行解析，避免串行等待
       final typographyFuture = parser.getReaderTypography(_book.filePath);
+      // 首次解析时判定扫描版（仅 PDF 有意义），与章节解析并行进行
+      _scannedDetection = _detectScannedIfNeeded(parser);
       final chapters = await parser.getChapters(_book.filePath);
       final typography = await typographyFuture;
       if (!mounted) return;
@@ -161,6 +171,25 @@ class _BookScreenState extends State<BookScreen> {
       setState(() => _bookTypography = typography);
     } catch (e) {
       _log.w('BookScreen', '补充书籍原始排版失败: $e');
+    }
+  }
+
+  /// 首次解析时判定 PDF 是否为扫描版并持久化到书籍 JSON
+  ///
+  /// 只对 PDF 有意义，且已记录过结果（`isScanned != null`）时跳过。
+  /// 判定基于文本层（扫描件每页几乎无文字），结果供阅读页隐藏缩写/译文 Tab。
+  Future<void> _detectScannedIfNeeded(BookFormatParser parser) async {
+    if (_book.format != BookFormat.pdf) return;
+    if (_book.isScanned != null) return;
+
+    try {
+      final scanned = await parser.detectIsScanned(_book.filePath);
+      if (scanned == null) return;
+      _book = _book.copyWith(isScanned: scanned);
+      await _bookService.updateBook(_book);
+      _log.d('BookScreen', '扫描版判定结果: $scanned (${_book.title})');
+    } catch (e) {
+      _log.w('BookScreen', '扫描版判定失败: $e');
     }
   }
 
@@ -321,6 +350,9 @@ class _BookScreenState extends State<BookScreen> {
   Future<void> _startReading() async {
     if (_flatChapters.isEmpty) return;
 
+    // 确保扫描版判定完成，再决定阅读页 Tab 显示（扫描版隐藏缩写/译文）
+    await _scannedDetection;
+
     // 读取最新的书籍记录：本页缓存的 _book 可能还是上次进入阅读前的快照，
     // 若不刷新会读不到刚保存的阅读进度
     _book = BookService().getBookById(_book.id) ?? _book;
@@ -429,8 +461,11 @@ class _BookScreenState extends State<BookScreen> {
   /// 子章节（level>0）没有独立索引，需先定位其所属的顶层章节，
   /// 再以该顶层章节为阅读单位，并把子章节标题作为初始定位锚点；
   /// PDF 子章节则直接按自身起始页定位。
-  void _openChapter(Chapter chapter,
-      {int? initialPage, int? initialPagedPage}) {
+  Future<void> _openChapter(Chapter chapter,
+      {int? initialPage, int? initialPagedPage}) async {
+    // 确保扫描版判定完成后再打开（据此决定是否显示缩写/译文 Tab）
+    await _scannedDetection;
+    if (!mounted) return;
     final topChapter = _topLevelChapterOf(chapter);
     final isPdf = _book.format == BookFormat.pdf;
     final resolvedInitialPage = initialPage ??

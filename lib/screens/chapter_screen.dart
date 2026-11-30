@@ -226,13 +226,15 @@ class _ChapterScreenState extends State<ChapterScreen>
 
   /// 是否显示缩写Tab
   ///
-  /// AI 未配置时一律隐藏（即使本地已有缓存的缩写），避免展示无法更新/翻译的内容。
+  /// AI 未配置或书籍为扫描版（无可抽取文字）时一律隐藏（即使本地已有缓存的
+  /// 缩写），避免展示无法更新/无意义的内容。
   bool _showSummaryTab = true;
 
   /// 是否显示译文Tab
   ///
-  /// AI 未配置时一律隐藏；已配置时，源语言（书籍 OPF 的 dc:language，
-  /// 或未记录时按正文检测）与当前程序语言选项一致时也隐藏（原文即目标语言）。
+  /// AI 未配置或书籍为扫描版时一律隐藏；已配置时，源语言（书籍 OPF 的
+  /// dc:language，或未记录时按正文检测）与当前程序语言选项一致时也隐藏
+  /// （原文即目标语言）。
   bool _showTranslationTab = true;
 
   /// 是否已按正文检测过语言（书籍未记录语言时避免重复 AI 检测）
@@ -344,10 +346,12 @@ class _ChapterScreenState extends State<ChapterScreen>
     _translationScrollController = ScrollController();
     _originalScrollController = ScrollController();
 
-    // AI 未配置时缩写与译文均无意义，一概隐藏（不依赖书籍/系统语言）
+    // AI 未配置时缩写与译文均无意义，一概隐藏（不依赖书籍/系统语言）；
+    // 扫描版 PDF 没有可抽取的文字，AI 无从处理，按同样规则隐藏这两项
     final aiConfigured = _aiService.isConfigured;
-    _showSummaryTab = aiConfigured;
-    _showTranslationTab = aiConfigured && _shouldShowTranslationTab();
+    final canUseAi = aiConfigured && !(widget.book?.isScanned ?? false);
+    _showSummaryTab = canUseAi;
+    _showTranslationTab = canUseAi && _shouldShowTranslationTab();
     _tabController =
         TabController(length: _directoryTabIndex + 1, vsync: this)
           ..addListener(_onTabChanged);

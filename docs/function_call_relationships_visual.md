@@ -172,7 +172,7 @@ flowchart TD
     end
 
     subgraph "ChapterScreen 章节阅读页"
-        CS_INIT["initState()"] --> TAB["垂直Tab: 原文(0) | 缩写(1) | 译文(2) | 目录(3)<br/>AI未配置→仅原文+目录；语言一致→隐藏译文"]
+        CS_INIT["initState()"] --> TAB["垂直Tab: 原文(0) | 缩写(1) | 译文(2) | 目录(3)<br/>AI未配置或扫描版PDF→仅原文+目录；语言一致→隐藏译文"]
         TAB_ORIG["原文Tab（默认）"]
         TAB_ORIG --> |"PDF"| ORIG_PDF["PdfReadingView + PdfReadingController(整页/全宽适配、全书页码)"]
         ORIG_PDF --> PDFNAV["翻页：点击页面左/右 1/3(按页面显示范围) / ←→ / 整页下滚轮与 ↑↓ PgUp PgDn / 滑动越界 → turnPage"]
@@ -457,6 +457,7 @@ classDiagram
         +getOpeningContent(filePath) RenderedContent?
         +getAnchorText(filePath, chapter, anchor) String?
         +getReaderTypography(filePath) ReaderTypography?
+        +detectIsScanned(filePath) bool?
     }
 
     class EpubParser {
@@ -468,6 +469,7 @@ classDiagram
         +getOpeningContent()
         +getAnchorText()
         +getReaderTypography()
+        +detectIsScanned() null
         -_findArchiveFile(archive, href)
         -_findOpfFile(archive)
     }
@@ -485,6 +487,7 @@ classDiagram
         +getOpeningContent()
         +getAnchorText() null
         +getReaderTypography() null
+        +detectIsScanned() 按文本层采样判定
     }
 
     class ParserHelpers {
@@ -584,6 +587,7 @@ erDiagram
 
 | 日期 | 更新内容 |
 |------|----------|
+| 2026-11-30 | 扫描版 PDF 显式标记 — `Book` 新增可空 `isScanned`（null=未检测，持久化到 `metadata.json`）；`BookFormatParser` 新增 `detectIsScanned()`：`PdfParser` 均匀采样最多 8 页文本层（平均每页非空白字符 < 10 判为扫描版，异常返回 null 不缓存），`EpubParser` 返回 null；`BookScreen._detectScannedIfNeeded()` 首次解析时检测并写回书籍 JSON，打开阅读前等待完成；`ChapterScreen` Tab 条件改为「AI 已配置且非扫描版」，扫描版隐藏缩写、译文 Tab，仅保留原文+目录；494 个测试通过 |
 | 2026-11-30 | 阅读页 Tab 按 AI 配置与语言收敛 — AI 未配置时缩写与译文 Tab 一概隐藏（即使有缓存），只保留原文与目录；AI 已配置时按 OPF `dc:language`（无语言则按正文检测一次）与程序语言选项比较，一致则隐藏译文 Tab；`TabController` 长度按 `2 + 缩写 + 译文` 动态计算，各 Tab 索引随显示状态前移 |
 | 2026-11-29 | 界面文案三语补齐 — 阅读页排版菜单、PDF 页面适配、加载/空/错误状态，以及书籍详情、目录空状态、PDF 视图错误全部改走 `AppLocalizations`；新增 24 个词条 ×3 语言（ARB 各 92 键）；`ChapterScreen` 错误改为 `_ReaderErrorKind + _errorDetail` 在 build 时取文案；`flutter_intl.output_dir` 对齐 `lib/l10n` 并由 `flutter gen-l10n` 生成；484 个测试通过 || 2026-11-29 | PDF 深色模式压暗 — 页面为 pdfium 渲染位图（白底在图像内），新增 `pdfDarkModeDimFilter(Brightness)` 深色模式下整页 85% 亮度压暗（白底约 `#D9D9D9`，图片与底色保留轻微差异），浅色模式不处理；整页/全宽两条渲染分支统一经 `_dimForDarkMode()` 包裹；484 个测试通过 |
 | 2026-11-29 | PDF 页面适配（整页／全宽）与全宽页内滚动 — PDF 原文页 AppBar `format_size` 改为「页面适配」菜单（整页／全宽，当前项对勾）；全宽按窗宽等比缩放、每页独立滚动控制器，页高于窗口时页内纵向滚动；滚轮/↑↓/PgUp PgDn 在全宽下滚动页内（到边界需停留 350ms 再滚动才翻页，防快速滚动跳跃），整页下仍翻页；←→ 与点击左/右 1/3 两种模式都翻页；适配方式持久化到 `settings.json`（启动时恢复）；482 个测试通过 |

@@ -343,10 +343,11 @@ ZhiduApp (MaterialApp)
     ├── BookScreen (接收 Book 对象)
     │       ├── 章节列表 → Navigator.push(ChapterScreen)
     │       ├── 阅读按钮 → _startReading() → 第一页（EPUB: getOpeningContent / PDF: initialPage 全书页码）
+    │       ├── 首次解析 → _detectScannedIfNeeded() → PdfParser.detectIsScanned() → Book.isScanned（持久化）
     │       └── 返回 → Navigator.pop()
     │
     └── ChapterScreen (接收 bookId + chapterIndex)
-                    ├── 垂直Tab: 原文 | 缩写 | 译文 | 目录
+                    ├── 垂直Tab: 原文 | 缩写 | 译文 | 目录（AI 未配置或扫描版：仅原文+目录）
                     ├── [PDF] 原文 → PdfReadingView 逐页渲染（全书页码、目录跳页）
                     ├── 缩写Tab → 读缓存（getChapterAbbreviation）
                     ├── 译文Tab → SummaryService.ensureChapterTranslation()
@@ -381,10 +382,12 @@ Chapter 模型包含:
 Book 模型包含:
   ├── String id, title, author, filePath, coverPath
   ├── BookFormat format (epub/pdf)
-  ├── int totalChapters, currentChapter
+  ├── int totalChapters
   ├── DateTime addedAt, lastReadAt
   ├── double readingProgress
-  └── String? language (OPF 元数据字段)
+  ├── int? lastChapterIndex, lastPageIndex（续读位置）
+  ├── bool? isScanned（null=未检测；扫描版 PDF 无文本层，阅读页据此隐藏缩写/译文 Tab）
+  └── String? language, publisher, publishDate（OPF 元数据字段）
 
 章节缩写独立存储在 books/{bookId}/abbr-{index}-{lang}.md，译文存储在 chapter-{index}-{lang}.html
 ```
@@ -553,7 +556,8 @@ SummaryService.getChapterAbbreviation()
 │  + getChapterContentMerged() + getOpeningContent()   + getOpeningContent()│
 │  + getOpeningContent()       + getAnchorText()       + getAnchorText()│
 │  + getAnchorText()           + getReaderTypography() + getReaderTypography()│
-│  + getReaderTypography()                             （PDF 返回 null）  │
+│  + getReaderTypography()     + detectIsScanned()     + detectIsScanned()│
+│  + detectIsScanned()         （EPUB 返回 null）       （PDF 按文本层判定）│
 │                                                                  │
 │  共享工具：bookTitleFromFilePath()（文件名 → 书名，EPUB/PDF 统一）    │
 │  EpubParser 私有复用：_findArchiveFile / _findOpfFile / NCX 解析      │
@@ -617,6 +621,7 @@ SummaryService.getChapterAbbreviation()
 
 | 日期 | 更新内容 |
 |------|----------|
+| 2026-11-30 | 扫描版 PDF 显式标记 — ①`Book` 新增可空字段 `isScanned`（`null`=未检测），随 `metadata.json` 持久化；②`BookFormatParser` 新增 `detectIsScanned(filePath)`：`PdfParser` 均匀采样最多 8 页文本层（`scannedSampleIndexes` / `isScannedFromPageTexts`，平均每页非空白字符 < 10 判定为扫描版，异常返回 null 不缓存），`EpubParser` 返回 null（文本格式不适用）；③`BookScreen._loadChapters()` 首次解析时并行调用 `_detectScannedIfNeeded()`，仅 PDF 且未记录结果才检测并写回书籍 JSON，`_startReading()` / `_openChapter()` 打开阅读前等待检测完成；④`ChapterScreen.initState` 的 Tab 显示条件改为「AI 已配置且非扫描版」，扫描版与未配置 AI 一样隐藏缩写、译文 Tab，仅保留原文与目录；新增解析器纯逻辑与阅读页隐藏用例，`flutter analyze lib` 无告警、494 个测试通过 |
 | 2026-11-30 | 阅读页 Tab 按 AI 配置与语言收敛 — AI 未配置时缩写与译文 Tab 一概隐藏（不依赖书籍/程序语言，即使已有缓存缩写也隐藏），只保留原文与目录；AI 已配置时，`ChapterScreen.initState` 经 `_shouldShowTranslationTab()` 把书籍语言（OPF `dc:language`，`Book.language` 随 `metadata.json` 持久化）经 `AIService.convertLanguageCodeToStandard()` 标准化后与程序语言选项（`resolveOutputLanguage`）比较，一致则隐藏译文 Tab；书籍未记录语言时，内容就绪后由 `_checkContentLength()` 触发 `_hideTranslationTabIfSameLanguageByContent()` 按正文检测一次（`detectSourceLanguage`，结果回写 `Book.language`），一致同样去掉译文 Tab；`TabController` 长度按 `2 + 缩写 + 译文` 计算，缩写/译文/目录索引经 `_summaryTabIndex`/`_translationTabIndex`/`_directoryTabIndex` 动态得出，`_setTranslationTabVisible()` 重建控制器并保持当前页，`_loadAbbreviation()` 在缩写 Tab 隐藏时跳过；新增 4 个界面用例（AI 未配置双隐藏、语言一致仅隐藏译文、语言不同显示译文、AI 配置后垂直 Tab 正常） |
 | 2026-11-29 | 界面文案三语补齐（P0/P1）— ①`aiConfigScreenTitle` 中文占位「AI配置页面标题」改为「AI 配置」；②新增 24 个词条：书籍详情/空章节、阅读排版菜单（文字/行距/段距/重置）、PDF 页面适配（整页/全宽）、加载/空/错误状态、缩写与译文提示、PDF 视图错误，三语 ARB 各 92 键、键集合一致、无重复；③`ChapterScreen` 错误状态由 `String? _error` 重构为 `_ReaderErrorKind? + _errorDetail`，文案在 build 时按当前语言生成（避免在 initState 查询本地化），并补上「章节索引超出范围」；④`BookScreen`/`ChapterDirectory`/`PdfReadingView` 改为 `AppLocalizations`；⑤`pubspec.yaml` 的 `flutter_intl.output_dir` 对齐为 `lib/l10n`，由 `flutter gen-l10n` 生成，生成文件 92 个声明无缺失/重复；界面测试改用 `buildTestApp` 提供本地化，484 个测试通过 || 2026-11-29 | PDF 深色模式压暗 — PDF 页面是 pdfium 渲染的位图（白底已含在图像内，无法单独替换纸面底色），因此新增 `pdfDarkModeDimFilter(Brightness)`：深色模式对整页套 85% 亮度 `ColorFilter.matrix`（白底约变为 `#D9D9D9`，图片与底色保留轻微差异），浅色模式返回 null 不处理；整页/全宽两条渲染分支（含加载前白底占位）统一经 `_dimForDarkMode()` 包裹；新增 2 个用例，484 个测试通过 |
 | 2026-11-29 | PDF 页面适配（整页／全宽）与全宽页内滚动 — ①`ChapterScreen` PDF 原文页 AppBar 的 `format_size` 按钮改为「页面适配」菜单，两个选项「整页」「全宽」（当前项显示对勾，仅在本次阅读内生效）；EPUB 与 PDF 其他 Tab 仍为文本排版菜单；②`PdfReadingView` 新增 `PdfPageFitMode{contain,width}`：整页沿用 contain 居中；全宽按窗口宽度等比缩放（`pdfPageHorizontalSpan` 支持两套几何），每页独立 `ScrollController` + `NeverScrollableScrollPhysics`，页面高于窗口时页内纵向滚动，切换适配方式时释放旧滚动控制器；③全宽下滚轮、↑↓、PgUp/PgDn 改走 `_scrollVertically`（`pdfVerticalScrollTarget` 求滚动目标，PgUp/PgDn 约一屏），到达页边界不立即翻页，需继续滚动且距首次到边界超过 350ms 才翻页（`pdfBoundaryTurnDecision`：方向改变重新计时、翻页或离开边界后重置），避免快速滚动时突然跳跃翻页；整页下这些输入仍为翻页；←→ 与点击左/右 1/3 两种模式都翻页；④适配方式持久化到 `settings.json`（`AppSettings.readerPdfFitMode` + `SettingsService.pdfPageFitMode` 通知与 `setPdfPageFitMode`，启动时恢复）；⑤`pdf_reading_view_test` 新增宽度适配几何、页内滚动、边界防误翻用例，482 个测试通过 |

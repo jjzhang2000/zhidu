@@ -28,6 +28,12 @@ class PdfParser implements BookFormatParser {
     RegExp(r'^[A-Z][a-z]+\s+\d+'),
   ];
 
+  /// 扫描版检测的采样页数（在全书范围内均匀取样，避免逐页读取）
+  static const int _scannedSamplePages = 8;
+
+  /// 扫描版检测的平均每页字符数阈值：低于该值视为无有效文本层
+  static const int _scannedAvgCharsThreshold = 10;
+
   @override
   Future<BookMetadata?> parseMetadata(String filePath, String bookId) async {
     try {
@@ -193,6 +199,64 @@ class PdfParser implements BookFormatParser {
   @override
   Future<ReaderTypography?> getReaderTypography(String filePath) async {
     return null;
+  }
+
+  /// 判断 PDF 是否为扫描版：均匀采样若干页，按平均每页字符数判定
+  ///
+  /// 扫描件每页几乎抽不到文字（接近 0），文字版每页有几百上千字符，
+  /// 两者差距极大，用很低的阈值即可稳定区分。检测失败返回 null。
+  @override
+  Future<bool?> detectIsScanned(String filePath) async {
+    final file = File(filePath);
+    if (!await file.exists()) {
+      _log.w('PdfParser', '文件不存在: $filePath');
+      return null;
+    }
+
+    try {
+      final document = await PdfDocument.openFile(filePath);
+      try {
+        final indexes = scannedSampleIndexes(document.pages.length);
+        final pageTexts = <String>[];
+        for (final index in indexes) {
+          final text = await document.pages[index].loadText();
+          pageTexts.add(text?.fullText ?? '');
+        }
+        final scanned = isScannedFromPageTexts(pageTexts);
+        _log.d('PdfParser', '扫描版检测: $scanned (采样 ${pageTexts.length} 页)');
+        return scanned;
+      } finally {
+        await document.dispose();
+      }
+    } catch (e, stackTrace) {
+      _log.e('PdfParser', '扫描版检测失败', e, stackTrace);
+      return null;
+    }
+  }
+
+  /// 计算扫描版检测的采样页下标（0 基）：页数不超过采样数时全取，
+  /// 否则在全书范围内均匀取样
+  @visibleForTesting
+  List<int> scannedSampleIndexes(int totalPages) {
+    if (totalPages <= _scannedSamplePages) {
+      return List<int>.generate(totalPages, (i) => i);
+    }
+    final step = totalPages / _scannedSamplePages;
+    return List<int>.generate(
+        _scannedSamplePages, (i) => (i * step).floor());
+  }
+
+  /// 按采样页文本判断是否扫描版（纯逻辑，便于单测）
+  ///
+  /// 平均每页非空白字符数低于阈值视为扫描版；无采样页时不判定为扫描版。
+  @visibleForTesting
+  bool isScannedFromPageTexts(List<String> pageTexts) {
+    if (pageTexts.isEmpty) return false;
+    var totalChars = 0;
+    for (final text in pageTexts) {
+      totalChars += text.replaceAll(RegExp(r'\s'), '').length;
+    }
+    return totalChars / pageTexts.length < _scannedAvgCharsThreshold;
   }
 
   /// 读取章节结构：书签大纲优先，无大纲时退回逐页文本探测

@@ -59,6 +59,9 @@ class MockParser implements BookFormatParser {
   Future<String?> getAnchorText(
           String filePath, String chapterHref, String anchorId) async =>
       null;
+
+  @override
+  Future<bool?> detectIsScanned(String filePath) async => null;
 }
 
 void main() {
