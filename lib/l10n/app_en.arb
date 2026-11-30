@@ -89,6 +89,9 @@
   "readerSameLanguageNoTranslation": "Book language matches the translation language",
   "readerNoTranslationNeeded": "No translation needed",
   "readerTranslating": "Translating, this may take a few seconds...",
+  "readerOcrPreparing": "Recognizing text from scanned pages. The first full-book pass may take a while…",
+  "readerOcrProgress": "Recognized {done}/{total} pages",
+  "readerAbbreviating": "Generating abbreviation…",
   "pdfNoPages": "This PDF has no displayable pages",
   "pdfOpenFailed": "Unable to open the PDF file",
   "@appTitle": {
@@ -358,6 +361,23 @@
   },
   "@readerTranslating": {
     "description": "Translation in progress hint"
+  },
+  "@readerOcrPreparing": {
+    "description": "Hint while recognizing text from scanned PDF pages"
+  },
+  "@readerOcrProgress": {
+    "description": "OCR progress for scanned PDF",
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "@readerAbbreviating": {
+    "description": "Abbreviation in progress hint"
   },
   "@pdfNoPages": {
     "description": "PDF has no displayable pages"

@@ -111,6 +111,19 @@ class StorageConfig {
     return p.join(bookDir.path, 'cover.$extension');
   }
 
+  /// OCR 页面文本缓存路径 `books/{bookId}/ocr/page-{page}.txt`
+  ///
+  /// 页码 4 位补零（例：第 12 页 → `ocr/page-0012.txt`），所在目录不存在时创建。
+  static Future<String> getOcrPagePath(String bookId, int pageNumber) async {
+    final bookDir = await getBookDirectory(bookId);
+    final ocrDir = Directory(p.join(bookDir.path, 'ocr'));
+    if (!await ocrDir.exists()) {
+      await ocrDir.create(recursive: true);
+    }
+    return p.join(
+        ocrDir.path, 'page-${pageNumber.toString().padLeft(4, '0')}.txt');
+  }
+
   /// 保存封面图片并返回保存路径
   static Future<String> saveCover(
       String bookId, List<int> bytes, String extension) async {

@@ -637,6 +637,24 @@ abstract class AppLocalizations {
   /// **'Translating, this may take a few seconds...'**
   String get readerTranslating;
 
+  /// Hint while recognizing text from scanned PDF pages
+  ///
+  /// In en, this message translates to:
+  /// **'Recognizing text from scanned pages. The first full-book pass may take a while…'**
+  String get readerOcrPreparing;
+
+  /// OCR progress for scanned PDF
+  ///
+  /// In en, this message translates to:
+  /// **'Recognized {done}/{total} pages'**
+  String readerOcrProgress(int done, int total);
+
+  /// Abbreviation in progress hint
+  ///
+  /// In en, this message translates to:
+  /// **'Generating abbreviation…'**
+  String get readerAbbreviating;
+
   /// PDF has no displayable pages
   ///
   /// In en, this message translates to:

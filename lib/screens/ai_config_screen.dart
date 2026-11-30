@@ -226,7 +226,15 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
     try {
       final newSettings = _buildFormAiSettings();
 
-      await _settingsService.updateAiSettings(newSettings);
+      // 视觉能力结论随配置保存：同一服务商+模型+baseUrl 已探测过则直接复用，
+      // 否则发一次最小多模态请求实测；探测因网络异常失败才退回按模型名判断
+      final visionSupported = _existingVisionResult(newSettings) ??
+          (await _aiService.probeVisionSupport(newSettings)) ??
+          newSettings.visionByModelName;
+      final settingsToSave =
+          newSettings.copyWith(visionSupported: visionSupported);
+
+      await _settingsService.updateAiSettings(settingsToSave);
       _aiService.reloadConfig();
 
       _showSnackBar('AI配置已保存');
@@ -240,6 +248,23 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
         setState(() => _isSaving = false);
       }
     }
+  }
+
+  /// 查找同「服务商+模型+baseUrl」的已保存视觉能力结论
+  bool? _existingVisionResult(AiSettings settings) {
+    final candidates = <AiSettings>[
+      _settingsService.settings.aiSettings,
+      ..._settingsService.settings.savedAiConfigs.values,
+    ];
+    for (final config in candidates) {
+      if (config.provider == settings.provider &&
+          config.model == settings.model &&
+          config.baseUrl == settings.baseUrl &&
+          config.visionSupported != null) {
+        return config.visionSupported;
+      }
+    }
+    return null;
   }
 
   /// 用当前表单配置测试连接（临时更新 AIService，不保存）

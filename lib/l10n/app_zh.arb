@@ -89,6 +89,9 @@
   "readerSameLanguageNoTranslation": "书籍语言与译文语言相同",
   "readerNoTranslationNeeded": "无需翻译",
   "readerTranslating": "翻译中，可能需要几秒钟...",
+  "readerOcrPreparing": "正在识别扫描页文字，首次识别整本可能较久…",
+  "readerOcrProgress": "已识别 {done}/{total} 页",
+  "readerAbbreviating": "正在生成缩写…",
   "pdfNoPages": "PDF 没有可显示的页面",
   "pdfOpenFailed": "无法打开 PDF 文件",
   "@appTitle": {
@@ -358,6 +361,23 @@
   },
   "@readerTranslating": {
     "description": "译文生成中提示"
+  },
+  "@readerOcrPreparing": {
+    "description": "扫描版 PDF 逐页识别文字时的提示"
+  },
+  "@readerOcrProgress": {
+    "description": "扫描版 PDF OCR 进度",
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "@readerAbbreviating": {
+    "description": "缩写生成中提示"
   },
   "@pdfNoPages": {
     "description": "PDF 无可显示页面提示"

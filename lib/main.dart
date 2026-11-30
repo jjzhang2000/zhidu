@@ -183,6 +183,8 @@ void main() async {
   await SettingsService().init();
   await BookService().init();
   await AIService().init();
+  // 旧配置缺少视觉能力结论时，启动后补测一次并随配置保存
+  unawaited(AIService().ensureVisionCapabilityProbed());
   await LibraryImportService().init();
 
   LogService().info('Main', '所有服务初始化完成');

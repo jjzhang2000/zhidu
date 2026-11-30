@@ -76,6 +76,12 @@ class AiSettings {
   /// API 接口地址
   final String baseUrl;
 
+  /// 看图（视觉识别）能力探测结果
+  ///
+  /// `null` 表示尚未探测；配置保存时通过一次最小多模态请求实测得到，
+  /// 随该配置持久化。书籍侧只读取该结论，不再自行探测。
+  final bool? visionSupported;
+
   /// 是否需要 API Key（本地部署提供商不需要）
   bool get requiresApiKey {
     const localProviders = {'ollama', 'lmstudio'};
@@ -87,6 +93,7 @@ class AiSettings {
     this.apiKey = '',
     this.model = 'qwen-plus',
     this.baseUrl = 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    this.visionSupported,
   });
 
   AiSettings copyWith({
@@ -94,12 +101,14 @@ class AiSettings {
     String? apiKey,
     String? model,
     String? baseUrl,
+    bool? visionSupported,
   }) {
     return AiSettings(
       provider: provider ?? this.provider,
       apiKey: apiKey ?? this.apiKey,
       model: model ?? this.model,
       baseUrl: baseUrl ?? this.baseUrl,
+      visionSupported: visionSupported ?? this.visionSupported,
     );
   }
 
@@ -109,6 +118,7 @@ class AiSettings {
       'apiKey': apiKey,
       'model': model,
       'baseUrl': baseUrl,
+      'visionSupported': visionSupported,
     };
   }
 
@@ -119,6 +129,7 @@ class AiSettings {
       model: json['model'] ?? 'qwen-plus',
       baseUrl: json['baseUrl'] ??
           'https://dashscope.aliyuncs.com/compatible-mode/v1',
+      visionSupported: json['visionSupported'] as bool?,
     );
   }
 
@@ -134,6 +145,21 @@ class AiSettings {
   /// 判断是否为占位符 API Key（如 YOUR_KEY_HERE）
   bool _isPlaceholderApiKey(String key) {
     return key.startsWith('YOUR_') && key.endsWith('_HERE');
+  }
+
+  /// 按模型名称推测是否具备看图（视觉识别）能力
+  ///
+  /// 仅作为视觉能力探测失败（网络异常等）时的兜底：依据模型名中的视觉标识
+  /// 判断（qwen-vl、glm-4v、gpt-4o、gemini、llava、minicpm-v 等）。
+  bool get visionByModelName {
+    final name = model.toLowerCase();
+    if (name.isEmpty) return false;
+    const visionMarkers = <String>[
+      '-vl', 'vl-', 'vision', 'llava', 'minicpm-v', 'cogvlm', 'internvl',
+      'xcomposer', 'pixtral', 'moondream', 'glm-4v', 'glm-4.1v', 'gpt-4o',
+      'gpt-4.1', 'gpt-5', 'gemini', 'claude-3', 'claude-4', 'yi-vl',
+    ];
+    return visionMarkers.any(name.contains);
   }
 }
 

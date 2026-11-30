@@ -23,6 +23,7 @@ import '../services/summary_service.dart';
 import '../services/parsers/book_format_parser.dart';
 import '../services/parsers/rendered_content.dart';
 import '../services/log_service.dart';
+import '../services/pdf_ocr_service.dart';
 import '../services/settings_service.dart';
 import '../widgets/chapter_directory.dart';
 import '../widgets/book_paginator.dart';
@@ -203,6 +204,17 @@ class _ChapterScreenState extends State<ChapterScreen>
   /// 是否正在提取当前章节的文本（PDF 原文不依赖文本，缩写/译文 Tab 懒加载）
   bool _textContentLoading = false;
 
+  /// 扫描版 PDF 的 OCR 进度（识别整本页面，进度为全书页数维度）
+  bool _ocrRunning = false;
+  int _ocrDone = 0;
+  int _ocrTotal = 0;
+
+  /// OCR 任务令牌：离开阅读页或切换章节时递增以取消旧任务
+  int _ocrToken = 0;
+
+  /// 是否正在为新识别出的扫描页生成缩写
+  bool _summaryGenerating = false;
+
   /// 译文内容（已缓存的译文）
   String? _translationContent;
 
@@ -347,9 +359,10 @@ class _ChapterScreenState extends State<ChapterScreen>
     _originalScrollController = ScrollController();
 
     // AI 未配置时缩写与译文均无意义，一概隐藏（不依赖书籍/系统语言）；
-    // 扫描版 PDF 没有可抽取的文字，AI 无从处理，按同样规则隐藏这两项
+    // 扫描版 PDF 没有可抽取的文字，但若当前模型具备看图能力，可逐页 OCR
+    // 得到文字，此时仍显示缩写/译文；纯文本模型则按原规则隐藏这两项
     final aiConfigured = _aiService.isConfigured;
-    final canUseAi = aiConfigured && !(widget.book?.isScanned ?? false);
+    final canUseAi = aiConfigured && (!_isScanned || _canOcr);
     _showSummaryTab = canUseAi;
     _showTranslationTab = canUseAi && _shouldShowTranslationTab();
     _tabController =
@@ -375,6 +388,8 @@ class _ChapterScreenState extends State<ChapterScreen>
 
       if (_showTranslationTab && controller.index == _translationTabIndex) {
         _ensureTextContentThenTranslate();
+      } else if (_showSummaryTab && controller.index == _summaryTabIndex) {
+        _ensureTextContentThenAbbreviate();
       }
     } else {
       _captureScrollAnchor(controller.previousIndex);
@@ -408,6 +423,8 @@ class _ChapterScreenState extends State<ChapterScreen>
 
   @override
   void dispose() {
+    // 取消仍在进行的扫描页 OCR 任务
+    _ocrToken++;
     // 退出阅读时记录位置，下次从书架打开可直接续读
     _savePositionTimer?.cancel();
     _saveReadingPosition();
@@ -502,6 +519,12 @@ class _ChapterScreenState extends State<ChapterScreen>
   /// 是否为 PDF 书籍
   bool get _isPdf => widget.book?.format == BookFormat.pdf;
 
+  /// 是否为扫描版书籍（首次解析时按文本层判定并写入 metadata.json）
+  bool get _isScanned => widget.book?.isScanned ?? false;
+
+  /// 扫描版 PDF 是否可 OCR：AI 已配置且该配置保存的探测结论为支持看图
+  bool get _canOcr => _isPdf && _isScanned && PdfOcrService().isAvailable;
+
   /// PDF 初始页（1 基全书页码）：优先续读页码，否则取当前章节起始页
   int _resolveInitialPdfPage() {
     if (widget.initialPage != null) return widget.initialPage!;
@@ -553,6 +576,7 @@ class _ChapterScreenState extends State<ChapterScreen>
       _translationContent = null;
       _streamingTranslation = '';
       _isTranslating = false;
+      _summaryGenerating = false;
       _errorKind = null;
       _errorDetail = null;
       _content = '';
@@ -576,6 +600,9 @@ class _ChapterScreenState extends State<ChapterScreen>
   }
 
   /// 确保当前章节的文本内容已提取（PDF 缩写/译文需要，原文不需要）
+  ///
+  /// 扫描版 PDF 若当前模型具备看图能力，改为逐页 OCR 得到文字（带进度提示）；
+  /// 其余情况沿用解析器抽取文本层。
   Future<bool> _ensureTextContent() async {
     if (!_isPdf) return _content.isNotEmpty;
     if (_content.isNotEmpty) return true;
@@ -593,20 +620,34 @@ class _ChapterScreenState extends State<ChapterScreen>
       final index = _chapterIndexForPage(_pdfReader?.currentPage ?? 1);
       if (index < 0 || index >= _chapters.length) return false;
 
-      final parser = FormatRegistry.getParser(_getFileExtension(filePath));
-      if (parser == null) return false;
-      final rendered = await parser.getChapterContentMerged(
-        filePath,
-        _chapters[index],
-        chapters,
-      );
-      if (rendered == null || rendered.html.isEmpty) return false;
+      final chapter = _chapters[index];
+      final String html;
+      if (_canOcr) {
+        final text = await _ocrChapterText(filePath, chapter);
+        if (text.isEmpty) return false;
+        html = text
+            .split('\n')
+            .where((line) => line.trim().isNotEmpty)
+            .map((line) => '<p>${line.trim()}</p>')
+            .join('\n');
+      } else {
+        final parser = FormatRegistry.getParser(_getFileExtension(filePath));
+        if (parser == null) return false;
+        final rendered = await parser.getChapterContentMerged(
+          filePath,
+          chapter,
+          chapters,
+        );
+        if (rendered == null || rendered.html.isEmpty) return false;
+        html = rendered.html;
+      }
+
       if (!mounted) return true;
       setState(() {
         _allChapters = chapters;
         _currentIndex = index;
-        _title = _chapters[index].title;
-        _content = rendered.html;
+        _title = chapter.title;
+        _content = html;
       });
       _checkContentLength();
       return true;
@@ -618,11 +659,97 @@ class _ChapterScreenState extends State<ChapterScreen>
     }
   }
 
+  /// 扫描版章节 OCR：优先识别当前章节页，再识别整本其余页面（结果按页缓存）
+  ///
+  /// 返回当前章节页码范围内已识别出的文字；识别过程通过进度状态提示用户。
+  Future<String> _ocrChapterText(String filePath, Chapter chapter) async {
+    if (!mounted) return '';
+    final ocr = PdfOcrService();
+    final startPage = chapter.location.startPage ?? 1;
+    final endPage = chapter.location.endPage ?? startPage;
+    final token = ++_ocrToken;
+
+    setState(() {
+      _ocrRunning = true;
+      _ocrDone = 0;
+      _ocrTotal = 0;
+    });
+
+    try {
+      await ocr.ensureBookOcr(
+        bookId: widget.bookId,
+        filePath: filePath,
+        priorityStart: startPage,
+        priorityEnd: endPage,
+        isCancelled: () => !mounted || token != _ocrToken,
+        onProgress: (progress) {
+          if (!mounted || token != _ocrToken) return;
+          setState(() {
+            _ocrDone = progress.done;
+            _ocrTotal = progress.total;
+          });
+        },
+      );
+    } finally {
+      if (mounted && token == _ocrToken) {
+        setState(() => _ocrRunning = false);
+      }
+    }
+
+    return ocr.chapterText(widget.bookId, startPage, endPage);
+  }
+
   /// 打开译文 Tab：先补齐文本，再触发生成
   Future<void> _ensureTextContentThenTranslate() async {
     await _ensureTextContent();
     if (!mounted) return;
     await _ensureTranslation();
+  }
+
+  /// 打开缩写 Tab（扫描版 OCR 场景）：先补齐 OCR 文本，再生成并缓存缩写
+  ///
+  /// 普通书籍仍保持「缩写仅读缓存」的既有行为；只有扫描版 PDF 在模型具备
+  /// 看图能力时，才用 OCR 出的文字主动生成一次缩写。
+  Future<void> _ensureTextContentThenAbbreviate() async {
+    if (!_canOcr) return;
+    if (_summaryChapter?.abbreviation != null) return;
+    if (_summaryGenerating) return;
+
+    final ready = await _ensureTextContent();
+    if (!ready || !mounted) return;
+    if (_contentTooShort) return;
+
+    setState(() => _summaryGenerating = true);
+    try {
+      final buffer = StringBuffer();
+      await for (final chunk in _aiService.generateChapterAbbreviationStream(
+        _summaryService.stripHtml(_content),
+        language: _summaryLang,
+      )) {
+        buffer.write(chunk);
+      }
+      final cleaned = _summaryService.removeThinkingProcess(buffer.toString());
+      if (!mounted) return;
+      if (cleaned.isEmpty) return;
+
+      final chapter = Chapter(
+        bookId: widget.bookId,
+        index: _currentIndex,
+        title: _title,
+        location: ChapterLocation(),
+        abbreviation: cleaned,
+      );
+      await _summaryService.saveChapterAbbreviation(
+        chapter,
+        language: _summaryLang,
+      );
+      if (!mounted) return;
+      setState(() => _summaryChapter = chapter);
+    } catch (e, stackTrace) {
+      _log.e('ChapterScreen', '生成扫描版缩写失败', e, stackTrace);
+    } finally {
+      if (mounted) setState(() => _summaryGenerating = false);
+    }
   }
 
   /// PDF 页码变化：同步章节标题并按页节流保存阅读位置
@@ -1765,6 +1892,12 @@ class _ChapterScreenState extends State<ChapterScreen>
   /// 将Markdown格式的缩写转换为HTML并渲染
   /// 使用flutter_widget_from_html_core组件显示，支持丰富的文本样式
   Widget _buildSummaryContent() {
+    // 扫描版正在逐页识别文字 / 正在根据识别结果生成缩写
+    if (_ocrRunning) return _buildOcrProgressView();
+    if (_summaryGenerating) {
+      return _buildProgressView(AppLocalizations.of(context)!.readerAbbreviating);
+    }
+
     // 章节较短，无需缩写
     if (_contentTooShort) {
       return _buildNoAbbreviationView();
@@ -1842,6 +1975,71 @@ class _ChapterScreenState extends State<ChapterScreen>
     );
   }
 
+  /// 扫描版 OCR 进度视图（同时用于缩写/译文 Tab）
+  Widget _buildOcrProgressView() {
+    final loc = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final value = _ocrTotal > 0 ? _ocrDone / _ocrTotal : null;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.document_scanner_outlined,
+                size: 56, color: theme.colorScheme.primary),
+            const SizedBox(height: 16),
+            Text(
+              loc.readerOcrPreparing,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyLarge?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: 260,
+              child: LinearProgressIndicator(value: value),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              _ocrTotal > 0
+                  ? loc.readerOcrProgress(_ocrDone, _ocrTotal)
+                  : loc.readerOcrProgress(0, 0),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.outline,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 通用进度提示视图（如生成缩写）
+  Widget _buildProgressView(String message) {
+    final theme = Theme.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const CircularProgressIndicator(),
+            const SizedBox(height: 16),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyLarge?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   /// 打字动画指示器（用于译文流式生成时展示）
   Widget _buildTypingIndicator() {
     return Row(
@@ -1898,6 +2096,9 @@ class _ChapterScreenState extends State<ChapterScreen>
         ),
       );
     }
+
+    // 扫描版正在逐页识别文字，先展示 OCR 进度
+    if (_ocrRunning) return _buildOcrProgressView();
 
     // 翻译中或已有流式内容时，显示流式视图
     if (_isTranslating || _streamingTranslation.isNotEmpty) {

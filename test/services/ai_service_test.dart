@@ -224,5 +224,61 @@ void main() {
         expect(aiService.isConfigured, isTrue);
       });
     });
+
+    group('视觉能力判定', () {
+      AiSettings settingsWithModel(String model) => AiSettings(
+            provider: 'qwen',
+            apiKey: 'key',
+            model: model,
+            baseUrl: 'https://test.com',
+          );
+
+      test('模型名兜底：纯文本模型不具备看图能力', () {
+        expect(settingsWithModel('qwen-plus').visionByModelName, isFalse);
+        expect(settingsWithModel('deepseek-chat').visionByModelName, isFalse);
+        expect(settingsWithModel('glm-4-flash').visionByModelName, isFalse);
+      });
+
+      test('模型名兜底：视觉模型具备看图能力', () {
+        expect(settingsWithModel('qwen-vl-plus').visionByModelName, isTrue);
+        expect(settingsWithModel('glm-4v').visionByModelName, isTrue);
+        expect(settingsWithModel('gpt-4o').visionByModelName, isTrue);
+        expect(settingsWithModel('llava').visionByModelName, isTrue);
+        expect(settingsWithModel('minicpm-v').visionByModelName, isTrue);
+      });
+
+      test('supportsVision 只读取配置中保存的探测结论', () {
+        final settings = AiSettings(
+          provider: 'qwen',
+          apiKey: 'key',
+          model: 'qwen-plus',
+          baseUrl: 'https://test.com',
+          visionSupported: true,
+        );
+        aiService.updateConfig(settings);
+        expect(aiService.supportsVision, isTrue);
+
+        aiService.updateConfig(settings.copyWith(visionSupported: false));
+        expect(aiService.supportsVision, isFalse);
+      });
+
+      test('未记录探测结论时 supportsVision 为 false（不猜测）', () {
+        aiService.updateConfig(settingsWithModel('qwen-vl-plus'));
+        expect(aiService.supportsVision, isFalse);
+      });
+
+      test('未配置时 supportsVision 为 false', () {
+        expect(aiService.supportsVision, isFalse);
+      });
+
+      test('探测结论随配置 JSON 往返保存', () {
+        final settings = settingsWithModel('qwen-plus')
+            .copyWith(visionSupported: false);
+        final restored = AiSettings.fromJson(settings.toJson());
+        expect(restored.visionSupported, isFalse);
+        expect(restored.provider, 'qwen');
+        expect(restored.model, 'qwen-plus');
+      });
+    });
   });
 }

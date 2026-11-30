@@ -136,10 +136,12 @@ HomeScreen.BookCard.onTap → Navigator.push(BookScreen) 书籍详情
     │
     └── ChapterScreen (垂直Tab: 原文(0) | 缩写(1) | 译文(2) | 目录(3)，默认进入原文)
             │   （AI 未配置：隐藏缩写与译文 → 原文(0) | 目录(1)；
-            │     已配置且书籍语言==程序语言：隐藏译文 → 原文(0) | 缩写(1) | 目录(2)）
+            │     已配置且书籍语言==程序语言：隐藏译文 → 原文(0) | 缩写(1) | 目录(2)；
+            │     扫描版 PDF：仅当该 AI 配置保存的视觉结论为支持看图时显示缩写/译文，否则隐藏）
             │
             ├── initState()
             │       ├── AI 未配置 → _showSummaryTab=false、_showTranslationTab=false（一概隐藏）
+            │       ├── 扫描版且配置不支持看图 → 缩写/译文同样隐藏；支持看图 → 显示（可 OCR）
             │       ├── _shouldShowTranslationTab()（OPF dc:language 标准化后与程序语言比较）
             │       ├── 初始化 TabController(2 + 缩写 + 译文) → 默认 index 0 = 原文
             │       ├── 内容就绪后 _hideTranslationTabIfSameLanguageByContent()（书籍无语言时按正文检测一次，
@@ -178,10 +180,13 @@ HomeScreen.BookCard.onTap → Navigator.push(BookScreen) 书籍详情
             │       │       （跨章无需现场测量，无白屏等待）
             │       └── 可视章节页列表变化（尺寸重排）→ _reader.replacePages()（按页起始块保持阅读位置）
             │
-            ├── 缩写 Tab → _loadAbbreviation()（仅读缓存，不生成、不调用 AI）
-            │       └── SummaryService.getChapterAbbreviation()
+            ├── 缩写 Tab → _loadAbbreviation()（普通书籍仅读缓存，不生成）
+            │       ├── SummaryService.getChapterAbbreviation()
+            │       └── [扫描版且可 OCR] 切换 Tab 时 _ensureTextContentThenAbbreviate()：
+            │               先 OCR（进度提示）→ AIService 生成缩写 → saveChapterAbbreviation() 写缓存
             │
             ├── 译文 Tab → _ensureTranslation()（切换到译文 Tab 时触发；Tab 隐藏时不执行）
+            │       ├── [扫描版且可 OCR] _ensureTextContent() 走 PdfOcrService 逐页识别（进度提示）
             │       └── SummaryService.ensureChapterTranslation()（读缓存或流式生成）
             │
             ├── 目录 Tab → ChapterDirectory（复用书籍详情页封面 + 章节列表）
@@ -191,6 +196,9 @@ HomeScreen.BookCard.onTap → Navigator.push(BookScreen) 书籍详情
             ├── [PDF] 页码变化 _onPdfPageChanged(page)（PdfReadingView.onPageChanged）
             │       ├── _syncPdfChapter(page)：_chapterIndexForPage → 切章节标题/索引，清理上一章缩写/译文缓存
             │       ├── 译文 Tab 先 _ensureTextContent()：按当前页所属章节提取文本（原文不提取）
+            │       │       └── [扫描版且可 OCR] PdfOcrService.ensureBookOcr()：优先当前章节页，
+            │       │               再整本其余页；逐页渲染→视觉模型识别→缓存 ocr/page-XXXX.txt，
+            │       │               已缓存页跳过，进度按整本页数回调，离开页面取消
             │       └── _scheduleSaveReadingPosition()：保存 pdfReadingPositionFor()，进度 pdfReadingProgress()
             │
             └── 翻章（上一章/下一章）→ _navigateToChapter()（原地渲染，不触发路由）
@@ -276,9 +284,15 @@ SettingsScreen / AiConfigScreen
 | `needsTranslation()` | (已废弃，ChapterScreen 改用源语言==目标语言判断) |
 | `convertLanguageCodeToStandard()` | `detectSourceLanguage()` |
 | `_callAIStream()` (内部) | 所有流式方法 |
+| `_callMessagesStream()` (内部) | `_callAIStream()`、`ocrImageStream()`（支持图文消息） |
+| `ocrImageStream()` / `ocrImage()` | PdfOcrService._ocrPage() |
+| `probeVisionSupport()` | AiConfigScreen._saveConfig()、ensureVisionCapabilityProbed() |
+| `ensureVisionCapabilityProbed()` | main.dart（旧配置缺少视觉结论时启动后补测一次） |
+| `get visionByModelName` (AiSettings) | 视觉探测失败时的兜底 |
 | `get config` | SummaryService, SettingsScreen |
 | `get availableModels` | AiConfigScreen |
 | `get isConfigured` | ChapterScreen |
+| `get supportsVision` | PdfOcrService（只读配置中保存的视觉探测结论） |
 
 ### 4.2 SummaryService → 被调用方
 
@@ -296,6 +310,17 @@ SettingsScreen / AiConfigScreen
 | `stripHtml()` | ChapterScreen._checkContentLength() |
 | `shouldAbbreviate()` | ChapterScreen._checkContentLength() |
 | `removeThinkingProcess()` | 内部（缩写/译文读取时清理 AI 思考标签） |
+
+### 4.2b PdfOcrService → 被调用方
+
+| PdfOcrService 方法 | 调用方 |
+|---|---|
+| `PdfOcrService.isAvailable` | ChapterScreen._canOcr（读 AIService.supportsVision） |
+| `ensureBookOcr()` | ChapterScreen._ocrChapterText()（进度回调 / 取消回调） |
+| `chapterText()` | ChapterScreen._ocrChapterText()（拼接当前章节页码范围缓存） |
+| `readCachedPageText()` (内部) | chapterText()、ensureBookOcr() 跳过已缓存页 |
+| `_ocrPage()` (内部) | 先用 `page.loadText()` 文本层，否则 `_renderPagePng()` → AIService.ocrImage() |
+| `_renderPagePng()` (内部) | pdfrx `page.render(width:1600)` → `image` 编码 PNG |
 
 ### 4.3 SettingsService → 被调用方
 
@@ -347,10 +372,12 @@ ZhiduApp (MaterialApp)
     │       └── 返回 → Navigator.pop()
     │
     └── ChapterScreen (接收 bookId + chapterIndex)
-                    ├── 垂直Tab: 原文 | 缩写 | 译文 | 目录（AI 未配置或扫描版：仅原文+目录）
+                    ├── 垂直Tab: 原文 | 缩写 | 译文 | 目录
+                    │       （AI 未配置→仅原文+目录；扫描版且配置不支持看图→同样仅原文+目录）
                     ├── [PDF] 原文 → PdfReadingView 逐页渲染（全书页码、目录跳页）
-                    ├── 缩写Tab → 读缓存（getChapterAbbreviation）
+                    ├── 缩写Tab → 读缓存（getChapterAbbreviation）；扫描版可 OCR 时生成并缓存
                     ├── 译文Tab → SummaryService.ensureChapterTranslation()
+                    │       └── 扫描版可 OCR 时先 PdfOcrService.ensureBookOcr()（进度提示）
                     ├── 上一章/下一章 → _navigateToChapter()（原地渲染）
                     └── 返回 → Navigator.pop()
 ```
@@ -366,6 +393,7 @@ EpubCssEngine       → RenderedContent, EmbeddedFont
 PdfParser           → BookMetadata, Chapter, RenderedContent
 AIService           → AiPrompts, AiSettings (直接使用 AppSettings 中的 AiSettings)
 SummaryService      → Chapter (通过abbr-XXX-lang.md存储缩写、chapter-XXX-lang.html存储译文)
+PdfOcrService       → AIService.ocrImage()、StorageConfig（ocr/page-XXXX.txt）
 SettingsService     → AppSettings, AiSettings, ThemeSettings, LanguageSettings, BookSortType
 OpfReaderService    → OpfMetadata
 LibraryImportService → LibraryImportTask
@@ -413,6 +441,9 @@ SummaryService.saveChapterAbbreviation()
 SummaryService.saveTranslation()
     → FileStorageService().writeText(chapter-XXX-lang.html, htmlContent)
 
+PdfOcrService.ensureBookOcr()
+    → FileStorageService().writeText(ocr/page-XXXX.txt, pageText)
+
 读操作:
 SettingsService.init()
     → FileStorageService().readJson(settings.json)
@@ -425,6 +456,9 @@ BookService.getBook()
 
 SummaryService.getChapterAbbreviation()
     → FileStorageService().readText(abbr-XXX-lang.md)
+
+PdfOcrService.chapterText()
+    → FileStorageService().readText(ocr/page-XXXX.txt)
 ```
 
 ---
@@ -596,6 +630,9 @@ SummaryService.getChapterAbbreviation()
 │                           + _openChapter()      + _ensureTranslation()│
 │                                                 + _buildOriginalTextView()│
 │                                                 + _navigateToChapter()│
+│                                                 + _ocrChapterText()│
+│                                                 + _ensureTextContentThenAbbreviate()│
+│                                                 + _buildOcrProgressView()│
 │                                                                    │
 │  可复用组件 (lib/widgets/)                                          │
 │  ────────────────                                                 │
@@ -612,6 +649,23 @@ SummaryService.getChapterAbbreviation()
 │                           - LogService                            │
 │                           + _testConnection()                     │
 │                           + _fetchModelsForCurrentProvider()      │
+│                           + _saveConfig()（保存前探测/复用视觉结论）│
+└──────────────────────────────────────────────────────────────────┘
+```
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│                 PDF OCR (扫描版逐页识别)                            │
+├──────────────────────────────────────────────────────────────────┤
+│  PdfOcrService (单例)                                             │
+│  ─────────────────                                                │
+│  + isAvailable (getter)     ← AIService.supportsVision（配置结论）  │
+│  + ensureBookOcr()          ← ChapterScreen._ocrChapterText()      │
+│  + chapterText()            ← 拼接章节页码范围缓存                  │
+│  + readCachedPageText()     ← books/{bookId}/ocr/page-XXXX.txt     │
+│  - _ocrPage() / _renderPagePng()                                   │
+│      文本层优先；否则 pdfrx 渲染 1600px 宽 PNG → AIService.ocrImage() │
+│  依赖: pdfrx / image / AIService / FileStorageService / StorageConfig │
 └──────────────────────────────────────────────────────────────────┘
 ```
 
@@ -621,6 +675,7 @@ SummaryService.getChapterAbbreviation()
 
 | 日期 | 更新内容 |
 |------|----------|
+| 2026-11-30 | 视觉能力实测并为扫描版 OCR 加 AI 文字基础 — ①`AiSettings` 新增可空 `visionSupported`（`null`=未探测），随 `settings.json` 持久化，原模型名判断改为兜底 getter `visionByModelName`；②`AIService.probeVisionSupport(settings)` 生成一张含固定文字「ZX81」的 160×64 PNG，发一次最小多模态请求：200 且答案命中 → true，4xx 明确拒绝图片或答案不符 → false，网络异常/5xx → null；`ensureVisionCapabilityProbed()` 为旧配置补测一次（失败才用模型名兜底）并写回配置；③`AIConfigScreen._saveConfig()` 按「服务商+模型+baseUrl」查找当前/已保存配置的结论，命中直接复用，否则探测后随配置保存，同一组合只探测一次；`main.dart` 启动后对缺少结论的旧配置异步补测；④`supportsVision` 只读配置保存的结论，书籍侧不再探测；⑤新增 `PdfOcrService`：按页优先复用文本层，否则 pdfrx 渲染为 1600px 宽 PNG 交视觉模型 OCR，结果缓存到 `books/{bookId}/ocr/page-XXXX.txt`；`ensureBookOcr()` 优先识别当前章节页再处理整本、已缓存页跳过、按整本页数回调进度、支持取消；⑥`ChapterScreen` Tab 条件改为「AI 已配置且（非扫描版或配置结论支持看图）」，扫描版打开缩写/译文 Tab 时先 OCR（`_buildOcrProgressView` 进度提示），OCR 文本作为缩写（`_ensureTextContentThenAbbreviate`）与译文（`_ensureTranslation`）的共同基础，缩写生成后写回原缓存；新增 `vision_probe_test`（本地 HTTP 模拟答对/答错/拒绝图片/500/不可达/无效配置）与阅读页 Tab 用例，`flutter analyze lib` 无告警、507 个测试通过 |
 | 2026-11-30 | 扫描版 PDF 显式标记 — ①`Book` 新增可空字段 `isScanned`（`null`=未检测），随 `metadata.json` 持久化；②`BookFormatParser` 新增 `detectIsScanned(filePath)`：`PdfParser` 均匀采样最多 8 页文本层（`scannedSampleIndexes` / `isScannedFromPageTexts`，平均每页非空白字符 < 10 判定为扫描版，异常返回 null 不缓存），`EpubParser` 返回 null（文本格式不适用）；③`BookScreen._loadChapters()` 首次解析时并行调用 `_detectScannedIfNeeded()`，仅 PDF 且未记录结果才检测并写回书籍 JSON，`_startReading()` / `_openChapter()` 打开阅读前等待检测完成；④`ChapterScreen.initState` 的 Tab 显示条件改为「AI 已配置且非扫描版」，扫描版与未配置 AI 一样隐藏缩写、译文 Tab，仅保留原文与目录；新增解析器纯逻辑与阅读页隐藏用例，`flutter analyze lib` 无告警、494 个测试通过 |
 | 2026-11-30 | 阅读页 Tab 按 AI 配置与语言收敛 — AI 未配置时缩写与译文 Tab 一概隐藏（不依赖书籍/程序语言，即使已有缓存缩写也隐藏），只保留原文与目录；AI 已配置时，`ChapterScreen.initState` 经 `_shouldShowTranslationTab()` 把书籍语言（OPF `dc:language`，`Book.language` 随 `metadata.json` 持久化）经 `AIService.convertLanguageCodeToStandard()` 标准化后与程序语言选项（`resolveOutputLanguage`）比较，一致则隐藏译文 Tab；书籍未记录语言时，内容就绪后由 `_checkContentLength()` 触发 `_hideTranslationTabIfSameLanguageByContent()` 按正文检测一次（`detectSourceLanguage`，结果回写 `Book.language`），一致同样去掉译文 Tab；`TabController` 长度按 `2 + 缩写 + 译文` 计算，缩写/译文/目录索引经 `_summaryTabIndex`/`_translationTabIndex`/`_directoryTabIndex` 动态得出，`_setTranslationTabVisible()` 重建控制器并保持当前页，`_loadAbbreviation()` 在缩写 Tab 隐藏时跳过；新增 4 个界面用例（AI 未配置双隐藏、语言一致仅隐藏译文、语言不同显示译文、AI 配置后垂直 Tab 正常） |
 | 2026-11-29 | 界面文案三语补齐（P0/P1）— ①`aiConfigScreenTitle` 中文占位「AI配置页面标题」改为「AI 配置」；②新增 24 个词条：书籍详情/空章节、阅读排版菜单（文字/行距/段距/重置）、PDF 页面适配（整页/全宽）、加载/空/错误状态、缩写与译文提示、PDF 视图错误，三语 ARB 各 92 键、键集合一致、无重复；③`ChapterScreen` 错误状态由 `String? _error` 重构为 `_ReaderErrorKind? + _errorDetail`，文案在 build 时按当前语言生成（避免在 initState 查询本地化），并补上「章节索引超出范围」；④`BookScreen`/`ChapterDirectory`/`PdfReadingView` 改为 `AppLocalizations`；⑤`pubspec.yaml` 的 `flutter_intl.output_dir` 对齐为 `lib/l10n`，由 `flutter gen-l10n` 生成，生成文件 92 个声明无缺失/重复；界面测试改用 `buildTestApp` 提供本地化，484 个测试通过 || 2026-11-29 | PDF 深色模式压暗 — PDF 页面是 pdfium 渲染的位图（白底已含在图像内，无法单独替换纸面底色），因此新增 `pdfDarkModeDimFilter(Brightness)`：深色模式对整页套 85% 亮度 `ColorFilter.matrix`（白底约变为 `#D9D9D9`，图片与底色保留轻微差异），浅色模式返回 null 不处理；整页/全宽两条渲染分支（含加载前白底占位）统一经 `_dimForDarkMode()` 包裹；新增 2 个用例，484 个测试通过 |

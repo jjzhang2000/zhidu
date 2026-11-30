@@ -293,6 +293,17 @@ class AppLocalizationsJa extends AppLocalizations {
   String get readerTranslating => '翻訳中です。数秒かかる場合があります...';
 
   @override
+  String get readerOcrPreparing => 'スキャンページの文字を認識しています。初回の全ページ認識は時間がかかる場合があります…';
+
+  @override
+  String readerOcrProgress(int done, int total) {
+    return '$done/$total ページを認識しました';
+  }
+
+  @override
+  String get readerAbbreviating => '要約を生成しています…';
+
+  @override
   String get pdfNoPages => 'この PDF には表示できるページがありません';
 
   @override

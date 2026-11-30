@@ -309,14 +309,20 @@ void main() {
         expect(find.byIcon(Icons.translate), findsOneWidget);
       });
 
-      testWidgets('扫描版 PDF（即使 AI 已配置）隐藏缩写与译文 Tab',
+      testWidgets('扫描版 PDF 且模型无看图能力时隐藏缩写与译文 Tab',
           (WidgetTester tester) async {
         SettingsService.resetForTest();
         addTearDown(SettingsService.resetForTest);
         AIService.resetForTest();
         addTearDown(AIService.resetForTest);
         AIService().updateConfig(
-          AiSettings(provider: 'ollama', baseUrl: 'http://localhost:11434'),
+          AiSettings(
+            provider: 'qwen',
+            apiKey: 'key',
+            model: 'qwen-plus',
+            baseUrl: 'http://localhost:8000/v1',
+            visionSupported: false,
+          ),
         );
         await SettingsService().updateLanguageSettings(
           LanguageSettings(languageMode: 'manual'),
@@ -329,6 +335,35 @@ void main() {
 
         expect(find.byIcon(Icons.auto_awesome), findsNothing);
         expect(find.byIcon(Icons.translate), findsNothing);
+        expect(find.byIcon(Icons.toc), findsOneWidget);
+      });
+
+      testWidgets('扫描版 PDF 且配置已探测支持看图时显示缩写与译文 Tab',
+          (WidgetTester tester) async {
+        SettingsService.resetForTest();
+        addTearDown(SettingsService.resetForTest);
+        AIService.resetForTest();
+        addTearDown(AIService.resetForTest);
+        AIService().updateConfig(
+          AiSettings(
+            provider: 'qwen',
+            apiKey: 'key',
+            model: 'qwen-plus',
+            baseUrl: 'http://localhost:8000/v1',
+            visionSupported: true,
+          ),
+        );
+        await SettingsService().updateLanguageSettings(
+          LanguageSettings(languageMode: 'manual'),
+        );
+
+        await pumpWithBook(
+          tester,
+          _createTestBook(format: BookFormat.pdf, language: 'en', isScanned: true),
+        );
+
+        expect(find.byIcon(Icons.auto_awesome), findsOneWidget);
+        expect(find.byIcon(Icons.translate), findsOneWidget);
         expect(find.byIcon(Icons.toc), findsOneWidget);
       });
     });

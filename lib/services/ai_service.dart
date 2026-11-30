@@ -2,7 +2,10 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' show Locale;
+
+import 'package:image/image.dart' as img;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'ai_prompts.dart';
@@ -80,9 +83,156 @@ class AIService {
   /// 获取当前AI提供商（如 'zhipu', 'qwen', 'ollama' 等）
   String get currentProvider => _config?.provider ?? '';
 
+  /// 当前 AI 配置是否具备看图能力（可对扫描页做 OCR）
+  ///
+  /// 只读取配置保存时探测并持久化的结论，不在书籍侧重新探测。
+  bool get supportsVision => isConfigured && (_config?.visionSupported ?? false);
+
   /// 直接替换当前配置（用于连接测试等临时场景）
   void updateConfig(AiSettings settings) {
     _config = settings;
+  }
+
+  /// 视觉能力探测图上的固定文字
+  static const String _visionProbeText = 'ZX81';
+
+  /// 视觉能力探测是否正在进行（避免重复请求）
+  bool _visionProbeInFlight = false;
+
+  /// 探测指定配置是否具备看图能力
+  ///
+  /// 发送一张含固定文字的极小图片，要求模型读出文字：
+  /// - 正常返回且识别正确 → `true`
+  /// - 接口明确拒绝图片内容，或正常返回但答案不对 → `false`
+  /// - 网络异常等无法判断 → `null`（调用方退回按模型名判断）
+  Future<bool?> probeVisionSupport(AiSettings settings) async {
+    if (!settings.isValid) return null;
+
+    final messages = <Map<String, dynamic>>[
+      {
+        'role': 'system',
+        'content': '你是一个文字识别助手。请只输出图片中出现的文字，不要任何解释。',
+      },
+      {
+        'role': 'user',
+        'content': [
+          {'type': 'text', 'text': '图片里写的是什么？只输出文字。'},
+          {
+            'type': 'image_url',
+            'image_url': {
+              'url': 'data:image/png;base64,${base64Encode(_buildVisionProbeImage())}',
+            },
+          },
+        ],
+      },
+    ];
+
+    final client = HttpClient();
+    client.connectionTimeout = const Duration(seconds: 15);
+    try {
+      final request =
+          await client.postUrl(Uri.parse('${settings.baseUrl}/chat/completions'));
+      request.headers.set('Content-Type', 'application/json');
+      if (settings.apiKey.isNotEmpty) {
+        request.headers.set('Authorization', 'Bearer ${settings.apiKey}');
+      }
+      request.add(utf8.encode(jsonEncode({
+        'model': settings.model,
+        'messages': messages,
+        'temperature': 0,
+        'max_tokens': 32,
+        'stream': false,
+      })));
+
+      final response =
+          await request.close().timeout(const Duration(seconds: 45));
+      final body = await response.transform(utf8.decoder).join();
+
+      if (response.statusCode == 200) {
+        final content = _extractCompletionContent(body);
+        final normalized =
+            content.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+        final matched = normalized.contains(_visionProbeText);
+        _log.d('AIService', '视觉能力探测结果: $matched');
+        return matched;
+      }
+
+      // 4xx 且错误信息指向图片/多模态内容 → 明确不支持看图
+      final lowerBody = body.toLowerCase();
+      final rejectsImage = const {400, 404, 415, 422}
+              .contains(response.statusCode) &&
+          (lowerBody.contains('image') ||
+              lowerBody.contains('vision') ||
+              lowerBody.contains('multimodal'));
+      if (rejectsImage) {
+        _log.d('AIService', '视觉能力探测：接口不支持图片内容');
+        return false;
+      }
+
+      _log.w('AIService', '视觉能力探测失败: HTTP ${response.statusCode}');
+      return null;
+    } catch (e) {
+      _log.w('AIService', '视觉能力探测异常: $e');
+      return null;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// 对已保存的配置补做视觉能力探测（旧配置缺少结论时在启动后调用一次）
+  Future<void> ensureVisionCapabilityProbed() async {
+    final config = _config;
+    if (config == null || !config.isValid) return;
+    if (config.visionSupported != null) return;
+    if (_visionProbeInFlight) return;
+
+    _visionProbeInFlight = true;
+    try {
+      final probed = await probeVisionSupport(config);
+      // 探测失败（网络异常等）才退回按模型名判断
+      final supported = probed ?? config.visionByModelName;
+      final updated = config.copyWith(visionSupported: supported);
+      await SettingsService().updateAiSettings(updated);
+      _config = updated;
+      _log.d('AIService', '视觉能力结论已写入配置: $supported');
+    } catch (e) {
+      _log.w('AIService', '保存视觉能力结论失败: $e');
+    } finally {
+      _visionProbeInFlight = false;
+    }
+  }
+
+  /// 从非流式响应体中提取 choices[0].message.content
+  String _extractCompletionContent(String body) {
+    try {
+      final json = jsonDecode(body);
+      final choices = json['choices'];
+      if (choices is List && choices.isNotEmpty) {
+        final message = choices.first['message'];
+        if (message is Map) {
+          final content = message['content'];
+          if (content is String) return content;
+        }
+      }
+    } catch (e) {
+      _log.w('AIService', '解析探测响应失败: $e');
+    }
+    return '';
+  }
+
+  /// 生成含固定文字的极小探测图（白底黑字，PNG）
+  Uint8List _buildVisionProbeImage() {
+    final image = img.Image(width: 160, height: 64);
+    img.fill(image, color: img.ColorRgb8(255, 255, 255));
+    img.drawString(
+      image,
+      _visionProbeText,
+      font: img.arial24,
+      x: 12,
+      y: 20,
+      color: img.ColorRgb8(0, 0, 0),
+    );
+    return Uint8List.fromList(img.encodePng(image));
   }
 
   /// 发送一条简单请求验证 AI 配置是否可用
@@ -220,20 +370,25 @@ class AIService {
   /// data: [DONE]
   /// ```
   Stream<String> _callAIStream(String prompt,
-      {String? language, bool isAbbreviation = false, int? targetLength}) async* {
+      {String? language, bool isAbbreviation = false, int? targetLength}) {
+    return _callMessagesStream(_buildMessages(prompt, language,
+        isAbbreviation: isAbbreviation, targetLength: targetLength));
+  }
+
+  /// 发送任意消息列表的流式请求（支持纯文本消息与图文消息）
+  Stream<String> _callMessagesStream(List<Map<String, dynamic>> messages) async* {
     final url = Uri.parse('${_config!.baseUrl}/chat/completions');
 
     // 构建请求体
     final requestBody = jsonEncode({
       'model': _config!.model,
-      'messages': _buildMessages(prompt, language,
-          isAbbreviation: isAbbreviation, targetLength: targetLength),
+      'messages': messages,
       'temperature': 0.7,
       'max_tokens': 32000,
       'stream': true,  // 启用流式响应
     });
 
-    _log.d('AIService', '调用 AI API，language=$language, max_tokens=32000');
+    _log.d('AIService', '调用 AI API，max_tokens=32000');
 
     // 使用 dart:io 的原生 HttpClient 实现真正的流式请求
     final httpClient = HttpClient();
@@ -431,6 +586,50 @@ class AIService {
 
     final result = buffer.toString();
     return result;
+  }
+
+  // ==========================================================================
+  // 区域5b：扫描页 OCR（仅看图模型）
+  // ==========================================================================
+
+  /// 对单页图片做文字识别（流式），返回识别出的文字片段
+  ///
+  /// 仅当当前配置的模型具备看图能力时可用；纯文本模型直接返回空流。
+  Stream<String> ocrImageStream(Uint8List imageBytes) {
+    if (!supportsVision) {
+      _log.w('AIService', '当前 AI 模型不支持看图，跳过 OCR');
+      return const Stream.empty();
+    }
+
+    final messages = <Map<String, dynamic>>[
+      {
+        'role': 'system',
+        'content':
+            '你是一名 OCR 助手。请逐字识别图片中的全部文字，只输出识别到的文字，保留原有自然段落与换行，不要翻译、不要总结、不要解释，也不要输出任何思考过程标签。',
+      },
+      {
+        'role': 'user',
+        'content': [
+          {'type': 'text', 'text': '请识别这张书页图片中的全部文字。'},
+          {
+            'type': 'image_url',
+            'image_url': {
+              'url': 'data:image/png;base64,${base64Encode(imageBytes)}',
+            },
+          },
+        ],
+      },
+    ];
+    return _callMessagesStream(messages);
+  }
+
+  /// 对单页图片做 OCR 并返回完整文字（未配置看图能力或失败时返回空串）
+  Future<String> ocrImage(Uint8List imageBytes) async {
+    final buffer = StringBuffer();
+    await for (final chunk in ocrImageStream(imageBytes)) {
+      buffer.write(chunk);
+    }
+    return buffer.toString().trim();
   }
 
   // ==========================================================================

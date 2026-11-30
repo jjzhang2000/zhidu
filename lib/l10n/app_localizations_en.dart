@@ -293,6 +293,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get readerTranslating => 'Translating, this may take a few seconds...';
 
   @override
+  String get readerOcrPreparing => 'Recognizing text from scanned pages. The first full-book pass may take a while…';
+
+  @override
+  String readerOcrProgress(int done, int total) {
+    return 'Recognized $done/$total pages';
+  }
+
+  @override
+  String get readerAbbreviating => 'Generating abbreviation…';
+
+  @override
   String get pdfNoPages => 'This PDF has no displayable pages';
 
   @override

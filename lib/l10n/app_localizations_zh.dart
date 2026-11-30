@@ -293,6 +293,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get readerTranslating => '翻译中，可能需要几秒钟...';
 
   @override
+  String get readerOcrPreparing => '正在识别扫描页文字，首次识别整本可能较久…';
+
+  @override
+  String readerOcrProgress(int done, int total) {
+    return '已识别 $done/$total 页';
+  }
+
+  @override
+  String get readerAbbreviating => '正在生成缩写…';
+
+  @override
   String get pdfNoPages => 'PDF 没有可显示的页面';
 
   @override

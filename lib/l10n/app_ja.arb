@@ -89,6 +89,9 @@
   "readerSameLanguageNoTranslation": "書籍の言語と翻訳先の言語が同じです",
   "readerNoTranslationNeeded": "翻訳は不要です",
   "readerTranslating": "翻訳中です。数秒かかる場合があります...",
+  "readerOcrPreparing": "スキャンページの文字を認識しています。初回の全ページ認識は時間がかかる場合があります…",
+  "readerOcrProgress": "{done}/{total} ページを認識しました",
+  "readerAbbreviating": "要約を生成しています…",
   "pdfNoPages": "この PDF には表示できるページがありません",
   "pdfOpenFailed": "PDF ファイルを開けません",
   "@appTitle": {
