@@ -3,6 +3,7 @@
 // 核心阅读界面，左侧垂直 Tab 提供 原文 / 缩写 / 译文 / 目录 四个视图：
 // - 原文：EPUB 横排走分页渲染、竖排走 tategaki，PDF 走 PdfReadingView 逐页渲染
 // - 缩写 / 译文：只读取已缓存内容，不在本页触发 AI 生成
+// - 译文：书籍语言属性与程序语言选项一致时（原文即目标语言）不显示该 Tab
 // - 目录：全书章节列表，点击原地跳章
 
 import 'dart:async';
@@ -223,6 +224,30 @@ class _ChapterScreenState extends State<ChapterScreen>
   /// 译文Tab是否禁用（当书籍语言与目标语言相同时禁用）
   bool _translationTabDisabled = false;
 
+  /// 是否显示缩写Tab
+  ///
+  /// AI 未配置时一律隐藏（即使本地已有缓存的缩写），避免展示无法更新/翻译的内容。
+  bool _showSummaryTab = true;
+
+  /// 是否显示译文Tab
+  ///
+  /// AI 未配置时一律隐藏；已配置时，源语言（书籍 OPF 的 dc:language，
+  /// 或未记录时按正文检测）与当前程序语言选项一致时也隐藏（原文即目标语言）。
+  bool _showTranslationTab = true;
+
+  /// 是否已按正文检测过语言（书籍未记录语言时避免重复 AI 检测）
+  bool _contentLanguageChecked = false;
+
+  /// 缩写Tab在 TabController 中的索引（仅在显示时有效）
+  int get _summaryTabIndex => 1;
+
+  /// 译文Tab在 TabController 中的索引（缩写Tab隐藏时前移一位）
+  int get _translationTabIndex => _showSummaryTab ? 2 : 1;
+
+  /// 目录Tab在 TabController 中的索引
+  int get _directoryTabIndex =>
+      1 + (_showSummaryTab ? 1 : 0) + (_showTranslationTab ? 1 : 0);
+
   /// 译文滚动控制器
   ScrollController? _translationScrollController;
 
@@ -319,28 +344,62 @@ class _ChapterScreenState extends State<ChapterScreen>
     _translationScrollController = ScrollController();
     _originalScrollController = ScrollController();
 
-    _tabController = TabController(length: 4, vsync: this);
-    _tabController!.addListener(() {
-      if (mounted) {
-        setState(() {});
-
-        if (!_tabController!.indexIsChanging) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            _syncScrollToTab(_tabController!.index);
-          });
-
-          if (_tabController!.index == 2) {
-            _ensureTextContentThenTranslate();
-          }
-        } else {
-          _captureScrollAnchor(_tabController!.previousIndex);
-        }
-      }
-    });
+    // AI 未配置时缩写与译文均无意义，一概隐藏（不依赖书籍/系统语言）
+    final aiConfigured = _aiService.isConfigured;
+    _showSummaryTab = aiConfigured;
+    _showTranslationTab = aiConfigured && _shouldShowTranslationTab();
+    _tabController =
+        TabController(length: _directoryTabIndex + 1, vsync: this)
+          ..addListener(_onTabChanged);
 
     _initializeLanguageSettings();
 
     _initializeContent();
+  }
+
+  /// Tab 切换：刷新选中态、同步滚动锚点，并在进入译文Tab时触发生成
+  void _onTabChanged() {
+    final controller = _tabController;
+    if (controller == null || !mounted) return;
+
+    setState(() {});
+
+    if (!controller.indexIsChanging) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _syncScrollToTab(controller.index);
+      });
+
+      if (_showTranslationTab && controller.index == _translationTabIndex) {
+        _ensureTextContentThenTranslate();
+      }
+    } else {
+      _captureScrollAnchor(controller.previousIndex);
+    }
+  }
+
+  /// 动态切换译文Tab的显示状态
+  ///
+  /// TabController 的长度不可变，隐藏/显示译文Tab时需重建控制器（保持当前页）。
+  void _setTranslationTabVisible(bool visible) {
+    if (_showTranslationTab == visible) return;
+    final old = _tabController;
+    final currentIndex = old?.index ?? 0;
+    final length = 2 + (_showSummaryTab ? 1 : 0) + (visible ? 1 : 0);
+    final index = currentIndex.clamp(0, length - 1).toInt();
+    final controller = TabController(
+      length: length,
+      vsync: this,
+      initialIndex: index,
+    )..addListener(_onTabChanged);
+
+    setState(() {
+      _showTranslationTab = visible;
+      _tabController = controller;
+    });
+
+    old?.removeListener(_onTabChanged);
+    // 旧控制器可能仍被本帧的 TabBarView 引用，待当前帧结束后再释放
+    WidgetsBinding.instance.addPostFrameCallback((_) => old?.dispose());
   }
 
   @override
@@ -571,9 +630,43 @@ class _ChapterScreenState extends State<ChapterScreen>
   /// 检查内容长度
   ///
   /// 内容不超过一页（约 2000 字节）时标记为过短，置灰缩写 Tab。
+  /// 内容每次变化后顺带尝试按正文检测语言（仅在书籍未记录语言时）。
   void _checkContentLength() {
     final textContent = _summaryService.stripHtml(_content);
     _contentTooShort = !_summaryService.shouldAbbreviate(textContent);
+    unawaited(_hideTranslationTabIfSameLanguageByContent());
+  }
+
+  /// 书籍未记录语言时按正文检测源语言
+  ///
+  /// 检测结果与程序语言选项一致时，原文即目标语言、无需翻译，
+  /// 将译文Tab整体去掉（而不是仅置灰）。每本书只检测一次，
+  /// 检测结果会由 AIService 回写到 Book.language，后续打开不再重复检测。
+  Future<void> _hideTranslationTabIfSameLanguageByContent() async {
+    if (_contentLanguageChecked) return;
+    // AI 未配置或译文Tab已隐藏时无需检测
+    if (!_showTranslationTab) return;
+    final bookLanguage = widget.book?.language?.trim();
+    if (bookLanguage != null && bookLanguage.isNotEmpty) return;
+    if (_content.isEmpty) return;
+    _contentLanguageChecked = true;
+
+    final targetLang = _aiService
+        .resolveOutputLanguage(_settingsService.settings.languageSettings);
+    final sourceLang = await _aiService.detectSourceLanguage(
+      content: _content,
+      bookId: widget.book?.id,
+    );
+    if (!mounted) return;
+
+    setState(() {
+      _sourceLang = sourceLang;
+      _targetLang = targetLang;
+      _translationTabDisabled = sourceLang == targetLang;
+    });
+    if (sourceLang == targetLang) {
+      _setTranslationTabVisible(false);
+    }
   }
 
   /// 运行时注册 EPUB 内嵌字体（通过 FontLoader）
@@ -589,6 +682,20 @@ class _ChapterScreenState extends State<ChapterScreen>
         ..addFont(Future.value(ByteData.view(font.bytes.buffer)));
       loader.load();
     }
+  }
+
+  /// 书籍语言属性与当前程序语言选项一致时不显示译文Tab
+  ///
+  /// 优先依据书籍元数据（OPF dc:language）判断，语言代码先标准化
+  /// （如 'zh-CN' / 'zho' → 'zh'）；书籍未记录语言时先保持显示，
+  /// 内容加载后由 `_hideTranslationTabIfSameLanguageByContent()` 按正文检测再决定。
+  bool _shouldShowTranslationTab() {
+    final bookLanguage = widget.book?.language?.trim();
+    if (bookLanguage == null || bookLanguage.isEmpty) return true;
+    final targetLang = _aiService
+        .resolveOutputLanguage(_settingsService.settings.languageSettings);
+    final sourceLang = _aiService.convertLanguageCodeToStandard(bookLanguage);
+    return sourceLang != targetLang;
   }
 
   /// 初始化语言设置
@@ -611,6 +718,7 @@ class _ChapterScreenState extends State<ChapterScreen>
 
   /// 读取已缓存的章节缩写并显示（仅读缓存，不生成、不调用AI）
   Future<void> _loadAbbreviation() async {
+    if (!_showSummaryTab) return;
     final abbreviation = await _summaryService.getChapterAbbreviation(
       widget.bookId, _currentIndex,
       language: _summaryLang,
@@ -841,15 +949,12 @@ class _ChapterScreenState extends State<ChapterScreen>
   void _captureScrollAnchor(int tabIndex) {
     ScrollController? controller;
 
-    switch (tabIndex) {
-      case 0:
-        controller = _originalScrollController;
-        break;
-      case 2:
-        controller = _translationScrollController;
-        break;
-      default:
-        return;
+    if (tabIndex == 0) {
+      controller = _originalScrollController;
+    } else if (_showTranslationTab && tabIndex == _translationTabIndex) {
+      controller = _translationScrollController;
+    } else {
+      return;
     }
 
     if (controller == null || !controller.hasClients) {
@@ -866,19 +971,14 @@ class _ChapterScreenState extends State<ChapterScreen>
 
   /// 将共享的滚动锚点恢复到指定Tab
   void _syncScrollToTab(int tabIndex) {
-    if (tabIndex == 1) return;
-
     ScrollController? controller;
 
-    switch (tabIndex) {
-      case 0:
-        controller = _originalScrollController;
-        break;
-      case 2:
-        controller = _translationScrollController;
-        break;
-      default:
-        return;
+    if (tabIndex == 0) {
+      controller = _originalScrollController;
+    } else if (_showTranslationTab && tabIndex == _translationTabIndex) {
+      controller = _translationScrollController;
+    } else {
+      return;
     }
 
     if (controller == null || !controller.hasClients) {
@@ -1350,23 +1450,27 @@ class _ChapterScreenState extends State<ChapterScreen>
                   height: 1,
                   width: 44,
                   color: Theme.of(context).colorScheme.outlineVariant),
-              _buildVerticalTab(1, Icons.auto_awesome,
-                  selectedColor: selectedColor,
-                  unselectedColor: unselectedColor,
-                  disabled: abbreviationDisabled),
-              Container(
-                  height: 1,
-                  width: 44,
-                  color: Theme.of(context).colorScheme.outlineVariant),
-              _buildVerticalTab(2, Icons.translate,
-                  selectedColor: selectedColor,
-                  unselectedColor: unselectedColor,
-                  disabled: _translationTabDisabled),
-              Container(
-                  height: 1,
-                  width: 44,
-                  color: Theme.of(context).colorScheme.outlineVariant),
-              _buildVerticalTab(3, Icons.toc,
+              if (_showSummaryTab) ...[
+                _buildVerticalTab(_summaryTabIndex, Icons.auto_awesome,
+                    selectedColor: selectedColor,
+                    unselectedColor: unselectedColor,
+                    disabled: abbreviationDisabled),
+                Container(
+                    height: 1,
+                    width: 44,
+                    color: Theme.of(context).colorScheme.outlineVariant),
+              ],
+              if (_showTranslationTab) ...[
+                _buildVerticalTab(_translationTabIndex, Icons.translate,
+                    selectedColor: selectedColor,
+                    unselectedColor: unselectedColor,
+                    disabled: _translationTabDisabled),
+                Container(
+                    height: 1,
+                    width: 44,
+                    color: Theme.of(context).colorScheme.outlineVariant),
+              ],
+              _buildVerticalTab(_directoryTabIndex, Icons.toc,
                   selectedColor: selectedColor,
                   unselectedColor: unselectedColor),
             ],
@@ -1378,8 +1482,8 @@ class _ChapterScreenState extends State<ChapterScreen>
                 controller: _tabController,
                 children: [
                   _buildOriginalTextView(),
-                  _buildSummaryContent(),
-                  _buildTranslationView(),
+                  if (_showSummaryTab) _buildSummaryContent(),
+                  if (_showTranslationTab) _buildTranslationView(),
                   _buildDirectoryView(),
                 ],
               ),

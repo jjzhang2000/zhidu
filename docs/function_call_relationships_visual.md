@@ -172,7 +172,7 @@ flowchart TD
     end
 
     subgraph "ChapterScreen 章节阅读页"
-        CS_INIT["initState()"] --> TAB["垂直Tab: 原文(0) | 缩写(1) | 译文(2) | 目录(3)"]
+        CS_INIT["initState()"] --> TAB["垂直Tab: 原文(0) | 缩写(1) | 译文(2) | 目录(3)<br/>AI未配置→仅原文+目录；语言一致→隐藏译文"]
         TAB_ORIG["原文Tab（默认）"]
         TAB_ORIG --> |"PDF"| ORIG_PDF["PdfReadingView + PdfReadingController(整页/全宽适配、全书页码)"]
         ORIG_PDF --> PDFNAV["翻页：点击页面左/右 1/3(按页面显示范围) / ←→ / 整页下滚轮与 ↑↓ PgUp PgDn / 滑动越界 → turnPage"]
@@ -186,7 +186,7 @@ flowchart TD
         ORIG_PAGE --> BOOKPAGE["BookPaginator 全书后台分页(优先当前章→相邻章→前缀章) → 底部显示全书页码"]
         ORIG_PAGE --> INDICATOR["页码指示：全书页码就绪则 本章起始页+页内偏移 / 全书总页数，否则章节内页码"]
         TAB_ABBR["缩写Tab → _loadAbbreviation() → getChapterAbbreviation() 读缓存"]
-        TAB_TRANS["译文Tab → _ensureTranslation() → ensureChapterTranslation()"]
+        TAB_TRANS["译文Tab → _ensureTranslation() → ensureChapterTranslation()<br/>(AI未配置或书籍/正文语言与程序语言一致时不显示)"]
         TAB_TOC["目录Tab → ChapterDirectory(封面+章节列表) → _jumpFromDirectory() 原地跳章"]
         NAV["翻页入口统一(点击左右1/3/键盘/滚轮/overscroll) → PagedReaderController.turnPage(±1) → 章内翻页或 onBoundary 跨章"]
         NAV --> |"普通章节边界"| NAV2["_onReaderBoundary() → _navigateToChapter() → 有后台缓存则 _reader.openPages(pages)，否则 _loadChapterContent()+_reader.open(html)"]
@@ -584,6 +584,7 @@ erDiagram
 
 | 日期 | 更新内容 |
 |------|----------|
+| 2026-11-30 | 阅读页 Tab 按 AI 配置与语言收敛 — AI 未配置时缩写与译文 Tab 一概隐藏（即使有缓存），只保留原文与目录；AI 已配置时按 OPF `dc:language`（无语言则按正文检测一次）与程序语言选项比较，一致则隐藏译文 Tab；`TabController` 长度按 `2 + 缩写 + 译文` 动态计算，各 Tab 索引随显示状态前移 |
 | 2026-11-29 | 界面文案三语补齐 — 阅读页排版菜单、PDF 页面适配、加载/空/错误状态，以及书籍详情、目录空状态、PDF 视图错误全部改走 `AppLocalizations`；新增 24 个词条 ×3 语言（ARB 各 92 键）；`ChapterScreen` 错误改为 `_ReaderErrorKind + _errorDetail` 在 build 时取文案；`flutter_intl.output_dir` 对齐 `lib/l10n` 并由 `flutter gen-l10n` 生成；484 个测试通过 || 2026-11-29 | PDF 深色模式压暗 — 页面为 pdfium 渲染位图（白底在图像内），新增 `pdfDarkModeDimFilter(Brightness)` 深色模式下整页 85% 亮度压暗（白底约 `#D9D9D9`，图片与底色保留轻微差异），浅色模式不处理；整页/全宽两条渲染分支统一经 `_dimForDarkMode()` 包裹；484 个测试通过 |
 | 2026-11-29 | PDF 页面适配（整页／全宽）与全宽页内滚动 — PDF 原文页 AppBar `format_size` 改为「页面适配」菜单（整页／全宽，当前项对勾）；全宽按窗宽等比缩放、每页独立滚动控制器，页高于窗口时页内纵向滚动；滚轮/↑↓/PgUp PgDn 在全宽下滚动页内（到边界需停留 350ms 再滚动才翻页，防快速滚动跳跃），整页下仍翻页；←→ 与点击左/右 1/3 两种模式都翻页；适配方式持久化到 `settings.json`（启动时恢复）；482 个测试通过 |
 | 2026-11-29 | PDF 分层阅读改造 — ①`PdfParser` 书签大纲优先生成章节（`loadOutline()` → `chaptersFromOutline()`，多级/同页去重、区间不重叠），无大纲回退文本探测（`chaptersFromPageTexts()`，扫描版单章）；②新增 `PdfReadingView` + `PdfReadingController`（整页 contain + 5% 量化、文档只打开一次、全书页码、方向键/滚轮/滑动越界翻页、底部 当前页/总页数）；③`ChapterScreen` PDF 分支改按全书页码同步章节、目录跳页、保存位置与进度，译文先按当前页所属章节提取文本，删除 `PdfDocumentViewBuilder` 与底部 `<` `>`；④修复点击翻页失效：从「按整个视图三等分」改为「按页面实际显示范围三等分」（`pdfPageHorizontalSpan`/`pdfClickTurnDelta`），页面外留白按所在侧处理，472 个测试通过 |

@@ -75,6 +75,8 @@ lib/
 
 ### 版本历史
 
+**2026-11-30**: 阅读页 Tab 按 AI 配置与语言收敛 — ①AI 未配置时，缩写 Tab 与译文 Tab 一概隐藏（不依赖书籍语言/程序语言，即使本地已有缓存缩写也隐藏），只保留原文与目录；②AI 已配置时按书籍语言判断译文 Tab：`ChapterScreen` 经 `AIService.convertLanguageCodeToStandard()` 标准化书籍 `language`（`zh-CN`/`zho`→`zh`）后与程序语言选项（`resolveOutputLanguage`）比较，一致则隐藏译文 Tab；书籍未记录语言时，内容加载后由 `_hideTranslationTabIfSameLanguageByContent()` 按正文 `detectSourceLanguage` 检测一次（结果回写 `Book.language`），一致同样去掉译文 Tab；③`TabController` 长度改为按显示状态计算（`2 + 缩写?1:0 + 译文?1:0`），缩写/译文/目录索引分别经 `_summaryTabIndex`/`_translationTabIndex`/`_directoryTabIndex` 动态得出，隐藏译文 Tab 时经 `_setTranslationTabVisible()` 重建控制器（保持当前页、旧控制器帧后释放），`_captureScrollAnchor`/`_syncScrollToTab` 与译文触发均按显示状态判断，`_loadAbbreviation()` 在缩写 Tab 隐藏时直接跳过；④新增/更新界面用例（AI 未配置双隐藏 / 语言一致仅隐藏译文 / 语言不同显示译文 / AI 配置后垂直 Tab 正常），`flutter analyze lib` 无告警、章节页 18 个用例通过
+
 **2026-11-29**: 界面文案三语补齐（P0/P1）— ①`aiConfigScreenTitle` 中文占位「AI配置页面标题」改为「AI 配置」；②新增 24 个词条（书籍详情/空章节、阅读排版菜单「文字/行距/段距/重置」、PDF「页面适配/整页/全宽」、加载/空/错误状态、缩写与译文提示、PDF 视图错误），三语 ARB 各 92 键、键集合一致且无重复；③`ChapterScreen` 错误状态由 `String? _error` 重构为 `_ReaderErrorKind? + _errorDetail`，错误文案在 build 时按当前语言生成（修复 initState 中查询本地化会触发断言的问题），并补齐「章节索引超出范围」；④`BookScreen`/`ChapterDirectory`/`PdfReadingView` 改走 `AppLocalizations`，并修复 PDF 0 页时专用提示被通用文案覆盖的问题；⑤`pubspec.yaml` 的 `flutter_intl.output_dir` 由 `lib/l10n/generated` 对齐为 `lib/l10n`，本地化文件改由 `flutter gen-l10n` 生成（三语各 92 个声明，无缺失/重复）；界面测试改用 `buildTestApp` 提供本地化；`flutter analyze lib` 无告警、484 个测试通过
 
 **2026-11-29**: PDF 深色模式压暗 — PDF 页面是 pdfium 渲染的位图（白底已烘焙进图像，无法单独替换纸面底色），新增 `pdfDarkModeDimFilter(Brightness)`：深色模式对整页套 85% 亮度 `ColorFilter.matrix`（白底约变为 `#D9D9D9`，图片与压暗后的底色保留轻微差异），浅色模式返回 null 不处理；整页/全宽两条渲染分支（含加载前白底占位）统一经 `_dimForDarkMode()` 包裹，主题切换随 `Theme.of(context)` 重建；新增 2 个用例，`flutter analyze lib` 无告警、484 个测试通过

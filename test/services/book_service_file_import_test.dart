@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zhidu/models/book.dart';
@@ -99,6 +100,36 @@ void main() {
         final indexPath = await StorageConfig.getBooksIndexPath();
         final indexFile = File(indexPath);
         expect(await indexFile.exists(), isTrue);
+      });
+    });
+
+    group('importOpfFile', () {
+      test('将 OPF 的 dc:language 保存到书籍元数据 json', () async {
+        final bookDir = Directory('${testDir.path}/Author/Book (1)');
+        await bookDir.create(recursive: true);
+        await File('${bookDir.path}/book.epub').writeAsBytes(<int>[1, 2, 3]);
+        await File('${bookDir.path}/metadata.opf').writeAsString('''
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="2.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>测试书籍</dc:title>
+    <dc:creator>测试作者</dc:creator>
+    <dc:language>en</dc:language>
+  </metadata>
+</package>
+''');
+
+        final book =
+            await service.importOpfFile('${bookDir.path}/metadata.opf');
+
+        expect(book, isNotNull);
+        expect(book!.language, 'en');
+
+        final metadataPath = await StorageConfig.getBookMetadataPath(book.id);
+        final metadata = jsonDecode(
+          await File(metadataPath).readAsString(),
+        ) as Map<String, dynamic>;
+        expect(metadata['language'], 'en');
       });
     });
 

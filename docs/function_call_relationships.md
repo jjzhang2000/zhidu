@@ -135,9 +135,15 @@ HomeScreen.BookCard.onTap → Navigator.push(BookScreen) 书籍详情
     │       └── 点击章节 → _openChapter(chapter) → Navigator.push(ChapterScreen)
     │
     └── ChapterScreen (垂直Tab: 原文(0) | 缩写(1) | 译文(2) | 目录(3)，默认进入原文)
+            │   （AI 未配置：隐藏缩写与译文 → 原文(0) | 目录(1)；
+            │     已配置且书籍语言==程序语言：隐藏译文 → 原文(0) | 缩写(1) | 目录(2)）
             │
             ├── initState()
-            │       ├── 初始化 TabController(4) → 默认 index 0 = 原文
+            │       ├── AI 未配置 → _showSummaryTab=false、_showTranslationTab=false（一概隐藏）
+            │       ├── _shouldShowTranslationTab()（OPF dc:language 标准化后与程序语言比较）
+            │       ├── 初始化 TabController(2 + 缩写 + 译文) → 默认 index 0 = 原文
+            │       ├── 内容就绪后 _hideTranslationTabIfSameLanguageByContent()（书籍无语言时按正文检测一次，
+            │       │       与程序语言一致 → _setTranslationTabVisible(false) 重建 TabController）
             │       ├── _initializeLanguageSettings()（源语言检测 + 目标语言）
             │       ├── [PDF] _initializePdf()（创建 PdfReadingController，不建 BookPaginator）
             │       │       ├── 章节缺失 → _loadPdfChapters()（_fetchAllChapters 后台解析 → 同步章节）
@@ -175,7 +181,7 @@ HomeScreen.BookCard.onTap → Navigator.push(BookScreen) 书籍详情
             ├── 缩写 Tab → _loadAbbreviation()（仅读缓存，不生成、不调用 AI）
             │       └── SummaryService.getChapterAbbreviation()
             │
-            ├── 译文 Tab → _ensureTranslation()（切换到译文 Tab 时触发）
+            ├── 译文 Tab → _ensureTranslation()（切换到译文 Tab 时触发；Tab 隐藏时不执行）
             │       └── SummaryService.ensureChapterTranslation()（读缓存或流式生成）
             │
             ├── 目录 Tab → ChapterDirectory（复用书籍详情页封面 + 章节列表）
@@ -611,6 +617,7 @@ SummaryService.getChapterAbbreviation()
 
 | 日期 | 更新内容 |
 |------|----------|
+| 2026-11-30 | 阅读页 Tab 按 AI 配置与语言收敛 — AI 未配置时缩写与译文 Tab 一概隐藏（不依赖书籍/程序语言，即使已有缓存缩写也隐藏），只保留原文与目录；AI 已配置时，`ChapterScreen.initState` 经 `_shouldShowTranslationTab()` 把书籍语言（OPF `dc:language`，`Book.language` 随 `metadata.json` 持久化）经 `AIService.convertLanguageCodeToStandard()` 标准化后与程序语言选项（`resolveOutputLanguage`）比较，一致则隐藏译文 Tab；书籍未记录语言时，内容就绪后由 `_checkContentLength()` 触发 `_hideTranslationTabIfSameLanguageByContent()` 按正文检测一次（`detectSourceLanguage`，结果回写 `Book.language`），一致同样去掉译文 Tab；`TabController` 长度按 `2 + 缩写 + 译文` 计算，缩写/译文/目录索引经 `_summaryTabIndex`/`_translationTabIndex`/`_directoryTabIndex` 动态得出，`_setTranslationTabVisible()` 重建控制器并保持当前页，`_loadAbbreviation()` 在缩写 Tab 隐藏时跳过；新增 4 个界面用例（AI 未配置双隐藏、语言一致仅隐藏译文、语言不同显示译文、AI 配置后垂直 Tab 正常） |
 | 2026-11-29 | 界面文案三语补齐（P0/P1）— ①`aiConfigScreenTitle` 中文占位「AI配置页面标题」改为「AI 配置」；②新增 24 个词条：书籍详情/空章节、阅读排版菜单（文字/行距/段距/重置）、PDF 页面适配（整页/全宽）、加载/空/错误状态、缩写与译文提示、PDF 视图错误，三语 ARB 各 92 键、键集合一致、无重复；③`ChapterScreen` 错误状态由 `String? _error` 重构为 `_ReaderErrorKind? + _errorDetail`，文案在 build 时按当前语言生成（避免在 initState 查询本地化），并补上「章节索引超出范围」；④`BookScreen`/`ChapterDirectory`/`PdfReadingView` 改为 `AppLocalizations`；⑤`pubspec.yaml` 的 `flutter_intl.output_dir` 对齐为 `lib/l10n`，由 `flutter gen-l10n` 生成，生成文件 92 个声明无缺失/重复；界面测试改用 `buildTestApp` 提供本地化，484 个测试通过 || 2026-11-29 | PDF 深色模式压暗 — PDF 页面是 pdfium 渲染的位图（白底已含在图像内，无法单独替换纸面底色），因此新增 `pdfDarkModeDimFilter(Brightness)`：深色模式对整页套 85% 亮度 `ColorFilter.matrix`（白底约变为 `#D9D9D9`，图片与底色保留轻微差异），浅色模式返回 null 不处理；整页/全宽两条渲染分支（含加载前白底占位）统一经 `_dimForDarkMode()` 包裹；新增 2 个用例，484 个测试通过 |
 | 2026-11-29 | PDF 页面适配（整页／全宽）与全宽页内滚动 — ①`ChapterScreen` PDF 原文页 AppBar 的 `format_size` 按钮改为「页面适配」菜单，两个选项「整页」「全宽」（当前项显示对勾，仅在本次阅读内生效）；EPUB 与 PDF 其他 Tab 仍为文本排版菜单；②`PdfReadingView` 新增 `PdfPageFitMode{contain,width}`：整页沿用 contain 居中；全宽按窗口宽度等比缩放（`pdfPageHorizontalSpan` 支持两套几何），每页独立 `ScrollController` + `NeverScrollableScrollPhysics`，页面高于窗口时页内纵向滚动，切换适配方式时释放旧滚动控制器；③全宽下滚轮、↑↓、PgUp/PgDn 改走 `_scrollVertically`（`pdfVerticalScrollTarget` 求滚动目标，PgUp/PgDn 约一屏），到达页边界不立即翻页，需继续滚动且距首次到边界超过 350ms 才翻页（`pdfBoundaryTurnDecision`：方向改变重新计时、翻页或离开边界后重置），避免快速滚动时突然跳跃翻页；整页下这些输入仍为翻页；←→ 与点击左/右 1/3 两种模式都翻页；④适配方式持久化到 `settings.json`（`AppSettings.readerPdfFitMode` + `SettingsService.pdfPageFitMode` 通知与 `setPdfPageFitMode`，启动时恢复）；⑤`pdf_reading_view_test` 新增宽度适配几何、页内滚动、边界防误翻用例，482 个测试通过 |
 | 2026-11-29 | 解析器重复抽取与注释规整 — ①`BookFormatParser` 所在文件新增 `bookTitleFromFilePath()`（去扩展名并把 `_`/`-` 转空格），EPUB/PDF 原两套书名推导统一（PDF 原实现无扩展名时会抛错）；②`EpubParser` 新增 `_findArchiveFile()` 合并原先三套 archive 匹配规则（`_findHtmlFile`、合并章节内联匹配、`_getChapterHtmlFromArchive` 的 8 条件），新增 `_findOpfFile()` 合并 `_parseOpfFile`/`_getSpineHtmlHrefs`/`_readUniqueIdentifier` 三处 OPF 查找，`_parseNavigationFile()` 的 NCX 分支改为复用 `_extractChapterInfosFromNcxArchive()`；③`StorageConfig.saveCover(bookId, bytes, extension)` 合并 EPUB 两处、PDF 一处封面写盘；④修复真实缺陷：PDF `getChapterContent()` 异常路径不释放文档（改内层 try/finally）、EPUB spine `idRef` 为空时 `contains('')` 恒真导致所有 spine 项映射到首个文件；⑤纠正 PDF `getChapterContentMerged` 「PDF 无子章节」的过时注释（书签大纲会产生子章节，顶层页码已覆盖）；`flutter analyze lib` 无告警、472 个测试通过 |

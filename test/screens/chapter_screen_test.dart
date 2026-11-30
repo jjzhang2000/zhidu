@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zhidu/screens/chapter_screen.dart';
+import 'package:zhidu/models/app_settings.dart';
 import 'package:zhidu/models/book.dart';
 import 'package:zhidu/models/chapter.dart';
 import 'package:zhidu/models/reader_typography.dart';
+import 'package:zhidu/services/ai_service.dart';
 import 'package:zhidu/services/settings_service.dart';
 
 import '../helpers/test_app.dart';
@@ -12,6 +14,7 @@ Book _createTestBook({
   String id = 'test-book-1',
   String title = 'Test Book',
   BookFormat format = BookFormat.epub,
+  String? language,
 }) {
   return Book(
     id: id,
@@ -21,6 +24,7 @@ Book _createTestBook({
     format: format,
     totalChapters: 3,
     addedAt: DateTime(2024, 1, 1),
+    language: language,
   );
 }
 
@@ -197,6 +201,13 @@ void main() {
     group('vertical tab tests', () {
       testWidgets('shows vertical tabs for switching views',
           (WidgetTester tester) async {
+        // AI 已配置时缩写与译文 Tab 才显示
+        AIService.resetForTest();
+        addTearDown(AIService.resetForTest);
+        AIService().updateConfig(
+          AiSettings(provider: 'ollama', baseUrl: 'http://localhost:11434'),
+        );
+
         final book = _createTestBook();
         final chapters = _createTestChapters(3);
 
@@ -214,10 +225,86 @@ void main() {
         );
 
         await tester.pump();
-        
+
         // Expect to find both vertical tabs (summary and original text)
         expect(find.byIcon(Icons.auto_awesome), findsOneWidget); // Summary tab
         expect(find.byIcon(Icons.menu_book), findsOneWidget);    // Original text tab
+      });
+    });
+
+    group('translation tab visibility tests', () {
+      Future<void> pumpWithBook(WidgetTester tester, Book book) async {
+        await tester.pumpWidget(
+          buildTestApp(
+            ChapterScreen(
+              bookId: book.id,
+              chapterIndex: 0,
+              chapterTitle: '第一章',
+              chapterContent: '<p>测试内容足够长，用于渲染原文。</p>',
+              chapters: _createTestChapters(3),
+              book: book,
+            ),
+          ),
+        );
+        await tester.pump();
+      }
+
+      testWidgets('AI 未配置时缩写与译文 Tab 均隐藏',
+          (WidgetTester tester) async {
+        SettingsService.resetForTest();
+        addTearDown(SettingsService.resetForTest);
+        AIService.resetForTest();
+        addTearDown(AIService.resetForTest);
+        await SettingsService().updateLanguageSettings(
+          LanguageSettings(languageMode: 'manual'),
+        );
+
+        // 书籍语言为 en、程序语言为 zh，本应显示译文；但 AI 未配置 → 两者一概隐藏
+        await pumpWithBook(tester, _createTestBook(language: 'en'));
+
+        expect(find.byIcon(Icons.auto_awesome), findsNothing);
+        expect(find.byIcon(Icons.translate), findsNothing);
+        expect(find.byIcon(Icons.toc), findsOneWidget);
+      });
+
+      testWidgets('AI 已配置且书籍语言与程序语言一致时仅隐藏译文 Tab',
+          (WidgetTester tester) async {
+        SettingsService.resetForTest();
+        addTearDown(SettingsService.resetForTest);
+        AIService.resetForTest();
+        addTearDown(AIService.resetForTest);
+        AIService().updateConfig(
+          AiSettings(provider: 'ollama', baseUrl: 'http://localhost:11434'),
+        );
+        await SettingsService().updateLanguageSettings(
+          LanguageSettings(languageMode: 'manual'),
+        );
+
+        // OPF 常见的 zh-CN 区域标签应标准化为 zh 后与程序语言一致
+        await pumpWithBook(tester, _createTestBook(language: 'zh-CN'));
+
+        expect(find.byIcon(Icons.auto_awesome), findsOneWidget);
+        expect(find.byIcon(Icons.translate), findsNothing);
+        expect(find.byIcon(Icons.toc), findsOneWidget);
+      });
+
+      testWidgets('AI 已配置且书籍语言与程序语言不同时显示译文 Tab',
+          (WidgetTester tester) async {
+        SettingsService.resetForTest();
+        addTearDown(SettingsService.resetForTest);
+        AIService.resetForTest();
+        addTearDown(AIService.resetForTest);
+        AIService().updateConfig(
+          AiSettings(provider: 'ollama', baseUrl: 'http://localhost:11434'),
+        );
+        await SettingsService().updateLanguageSettings(
+          LanguageSettings(languageMode: 'manual'),
+        );
+
+        await pumpWithBook(tester, _createTestBook(language: 'en'));
+
+        expect(find.byIcon(Icons.auto_awesome), findsOneWidget);
+        expect(find.byIcon(Icons.translate), findsOneWidget);
       });
     });
 
