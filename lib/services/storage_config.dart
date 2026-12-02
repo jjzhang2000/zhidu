@@ -9,8 +9,7 @@ import 'package:path/path.dart' as p;
 /// ```
 /// Documents/zhidu/
 /// ├── books.json         # 书架索引
-/// ├── settings.json      # 应用设置
-/// ├── window_state.json  # 桌面窗口状态
+/// ├── settings.json      # 应用设置（含桌面窗口状态）
 /// └── books/{bookId}/    # 每本书：metadata.json、abbr-*.md、chapter-*.html、cover.*
 /// ```
 class StorageConfig {

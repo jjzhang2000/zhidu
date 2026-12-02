@@ -589,6 +589,7 @@ erDiagram
 
 | 日期 | 更新内容 |
 |------|----------|
+| 2026-11-30 | 窗口状态并入 settings.json — 新增 `WindowState`（left/top/width/height/maximized）挂到 `AppSettings.windowState`，`SettingsService.saveWindowState()` 仅在退出时写盘一次；`initDesktopWindow()` 从设置恢复窗口（数据缺失/不可见按默认尺寸），删除 `window_state.json` 读写与 `_SavedWindowState`（旧文件不迁移）；507 个测试通过 |
 | 2026-11-30 | 视觉能力实测 + 扫描版 OCR — `AiSettings` 新增 `visionSupported`（随 `settings.json` 保存），`AIService.probeVisionSupport()` 用含「ZX81」的极小 PNG 发一次多模态请求实测：答对→true、答错或明确拒绝图片→false、网络异常→null 并退回 `visionByModelName`；`AiConfigScreen` 保存配置时按「服务商+模型+baseUrl」复用结论，同一组合只探测一次，`main.dart` 为旧配置补测；新增 `PdfOcrService`（文本层优先，否则 pdfrx 渲染 1600px PNG → 视觉模型，按页缓存 `ocr/page-XXXX.txt`，优先当前章节、整本进度回调、可取消）；`ChapterScreen` 在配置结论支持看图时对扫描版显示缩写/译文，先 OCR（进度提示）再生成缩写/译文；507 个测试通过 |
 | 2026-11-30 | 扫描版 PDF 显式标记 — `Book` 新增可空 `isScanned`（null=未检测，持久化到 `metadata.json`）；`BookFormatParser` 新增 `detectIsScanned()`：`PdfParser` 均匀采样最多 8 页文本层（平均每页非空白字符 < 10 判为扫描版，异常返回 null 不缓存），`EpubParser` 返回 null；`BookScreen._detectScannedIfNeeded()` 首次解析时检测并写回书籍 JSON，打开阅读前等待完成；`ChapterScreen` Tab 条件改为「AI 已配置且非扫描版」，扫描版隐藏缩写、译文 Tab，仅保留原文+目录；494 个测试通过 |
 | 2026-11-30 | 阅读页 Tab 按 AI 配置与语言收敛 — AI 未配置时缩写与译文 Tab 一概隐藏（即使有缓存），只保留原文与目录；AI 已配置时按 OPF `dc:language`（无语言则按正文检测一次）与程序语言选项比较，一致则隐藏译文 Tab；`TabController` 长度按 `2 + 缩写 + 译文` 动态计算，各 Tab 索引随显示状态前移 |

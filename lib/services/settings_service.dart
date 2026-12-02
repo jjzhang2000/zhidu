@@ -273,6 +273,15 @@ class SettingsService {
     _log.info('SettingsService', 'PDF 页面适配: ${mode.name}');
   }
 
+  /// 上次退出时保存的窗口状态（未保存过时为 null）
+  WindowState? get windowState => _settings.windowState;
+
+  /// 保存窗口状态（仅在退出时调用一次，随 settings.json 一起写盘）
+  Future<void> saveWindowState(WindowState state) async {
+    _settings = _settings.copyWith(windowState: state);
+    await _saveSettings();
+  }
+
   /// 释放资源
   void dispose() {
     _safeDispose(_themeMode);

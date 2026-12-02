@@ -9,7 +9,7 @@
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
 │                           main.dart (入口)                               │
-│  initDesktopWindow()  →  window_manager + screen_retriever（恢复上次窗口位置/尺寸/最大化） │
+│  initDesktopWindow()  →  window_manager + screen_retriever（从 settings.json 恢复上次窗口状态） │
 │  Service 初始化链:                                                        │
 │    LogService → SettingsService → FileStorageService → StorageConfig     │
 │    → BookService → AIService → AiPrompts → SummaryService                │
@@ -394,7 +394,7 @@ PdfParser           → BookMetadata, Chapter, RenderedContent
 AIService           → AiPrompts, AiSettings (直接使用 AppSettings 中的 AiSettings)
 SummaryService      → Chapter (通过abbr-XXX-lang.md存储缩写、chapter-XXX-lang.html存储译文)
 PdfOcrService       → AIService.ocrImage()、StorageConfig（ocr/page-XXXX.txt）
-SettingsService     → AppSettings, AiSettings, ThemeSettings, LanguageSettings, BookSortType
+SettingsService     → AppSettings, AiSettings, ThemeSettings, LanguageSettings, BookSortType, WindowState
 OpfReaderService    → OpfMetadata
 LibraryImportService → LibraryImportTask
 
@@ -427,6 +427,9 @@ Book 模型包含:
 ```
 写操作:
 SettingsService._saveSettings()
+    → FileStorageService().writeJson(settings.json, appSettings.toJson())
+
+SettingsService.saveWindowState()（仅退出时调用一次，随 settings.json 写入）
     → FileStorageService().writeJson(settings.json, appSettings.toJson())
 
 BookService._saveBooksIndex()
@@ -675,6 +678,7 @@ PdfOcrService.chapterText()
 
 | 日期 | 更新内容 |
 |------|----------|
+| 2026-11-30 | 窗口状态合并进 settings.json — ①新增 `WindowState` 模型（left/top/width/height/maximized，`fromJson` 缺失或尺寸非法返回 null），`AppSettings` 新增可空 `windowState` 字段随 `settings.json` 持久化；②`SettingsService` 新增 `windowState` getter 与 `saveWindowState()`，仅退出时写盘一次；③`main.dart` 删除 `window_state.json` 读写与 `_SavedWindowState`，`initDesktopWindow()` 改从 `SettingsService().windowState` 恢复（数据不可用/显示器不可见时按默认尺寸与位置启动），`_saveWindowState()` 写入设置并保留最大化前的普通窗口尺寸；`main()` 调整为先初始化 LogService、SettingsService，再 `initDesktopWindow()`；④`StorageConfig` 目录注释移除 `window_state.json`，旧文件不再使用（不做迁移）；`flutter analyze lib` 无告警、507 个测试通过 |
 | 2026-11-30 | 视觉能力实测并为扫描版 OCR 加 AI 文字基础 — ①`AiSettings` 新增可空 `visionSupported`（`null`=未探测），随 `settings.json` 持久化，原模型名判断改为兜底 getter `visionByModelName`；②`AIService.probeVisionSupport(settings)` 生成一张含固定文字「ZX81」的 160×64 PNG，发一次最小多模态请求：200 且答案命中 → true，4xx 明确拒绝图片或答案不符 → false，网络异常/5xx → null；`ensureVisionCapabilityProbed()` 为旧配置补测一次（失败才用模型名兜底）并写回配置；③`AIConfigScreen._saveConfig()` 按「服务商+模型+baseUrl」查找当前/已保存配置的结论，命中直接复用，否则探测后随配置保存，同一组合只探测一次；`main.dart` 启动后对缺少结论的旧配置异步补测；④`supportsVision` 只读配置保存的结论，书籍侧不再探测；⑤新增 `PdfOcrService`：按页优先复用文本层，否则 pdfrx 渲染为 1600px 宽 PNG 交视觉模型 OCR，结果缓存到 `books/{bookId}/ocr/page-XXXX.txt`；`ensureBookOcr()` 优先识别当前章节页再处理整本、已缓存页跳过、按整本页数回调进度、支持取消；⑥`ChapterScreen` Tab 条件改为「AI 已配置且（非扫描版或配置结论支持看图）」，扫描版打开缩写/译文 Tab 时先 OCR（`_buildOcrProgressView` 进度提示），OCR 文本作为缩写（`_ensureTextContentThenAbbreviate`）与译文（`_ensureTranslation`）的共同基础，缩写生成后写回原缓存；新增 `vision_probe_test`（本地 HTTP 模拟答对/答错/拒绝图片/500/不可达/无效配置）与阅读页 Tab 用例，`flutter analyze lib` 无告警、507 个测试通过 |
 | 2026-11-30 | 扫描版 PDF 显式标记 — ①`Book` 新增可空字段 `isScanned`（`null`=未检测），随 `metadata.json` 持久化；②`BookFormatParser` 新增 `detectIsScanned(filePath)`：`PdfParser` 均匀采样最多 8 页文本层（`scannedSampleIndexes` / `isScannedFromPageTexts`，平均每页非空白字符 < 10 判定为扫描版，异常返回 null 不缓存），`EpubParser` 返回 null（文本格式不适用）；③`BookScreen._loadChapters()` 首次解析时并行调用 `_detectScannedIfNeeded()`，仅 PDF 且未记录结果才检测并写回书籍 JSON，`_startReading()` / `_openChapter()` 打开阅读前等待检测完成；④`ChapterScreen.initState` 的 Tab 显示条件改为「AI 已配置且非扫描版」，扫描版与未配置 AI 一样隐藏缩写、译文 Tab，仅保留原文与目录；新增解析器纯逻辑与阅读页隐藏用例，`flutter analyze lib` 无告警、494 个测试通过 |
 | 2026-11-30 | 阅读页 Tab 按 AI 配置与语言收敛 — AI 未配置时缩写与译文 Tab 一概隐藏（不依赖书籍/程序语言，即使已有缓存缩写也隐藏），只保留原文与目录；AI 已配置时，`ChapterScreen.initState` 经 `_shouldShowTranslationTab()` 把书籍语言（OPF `dc:language`，`Book.language` 随 `metadata.json` 持久化）经 `AIService.convertLanguageCodeToStandard()` 标准化后与程序语言选项（`resolveOutputLanguage`）比较，一致则隐藏译文 Tab；书籍未记录语言时，内容就绪后由 `_checkContentLength()` 触发 `_hideTranslationTabIfSameLanguageByContent()` 按正文检测一次（`detectSourceLanguage`，结果回写 `Book.language`），一致同样去掉译文 Tab；`TabController` 长度按 `2 + 缩写 + 译文` 计算，缩写/译文/目录索引经 `_summaryTabIndex`/`_translationTabIndex`/`_directoryTabIndex` 动态得出，`_setTranslationTabVisible()` 重建控制器并保持当前页，`_loadAbbreviation()` 在缩写 Tab 隐藏时跳过；新增 4 个界面用例（AI 未配置双隐藏、语言一致仅隐藏译文、语言不同显示译文、AI 配置后垂直 Tab 正常） |

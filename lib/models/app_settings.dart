@@ -261,6 +261,62 @@ class LanguageSettings {
   }
 }
 
+/// 桌面窗口状态：退出时随设置保存一次，下次启动时恢复位置、尺寸与最大化
+class WindowState {
+  /// 窗口左边缘坐标
+  final double left;
+
+  /// 窗口上边缘坐标
+  final double top;
+
+  /// 窗口宽度（最大化退出时尽量记录最大化前的普通窗口宽度）
+  final double width;
+
+  /// 窗口高度（最大化退出时尽量记录最大化前的普通窗口高度）
+  final double height;
+
+  /// 退出时是否处于最大化
+  final bool maximized;
+
+  const WindowState({
+    required this.left,
+    required this.top,
+    required this.width,
+    required this.height,
+    required this.maximized,
+  });
+
+  Map<String, dynamic> toJson() {
+    return {
+      'left': left,
+      'top': top,
+      'width': width,
+      'height': height,
+      'maximized': maximized,
+    };
+  }
+
+  /// 解析窗口状态，字段缺失或尺寸非法时返回 null（按默认尺寸启动）
+  static WindowState? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final left = (json['left'] as num?)?.toDouble();
+    final top = (json['top'] as num?)?.toDouble();
+    final width = (json['width'] as num?)?.toDouble();
+    final height = (json['height'] as num?)?.toDouble();
+    if (left == null || top == null || width == null || height == null) {
+      return null;
+    }
+    if (width <= 0 || height <= 0) return null;
+    return WindowState(
+      left: left,
+      top: top,
+      width: width,
+      height: height,
+      maximized: json['maximized'] == true,
+    );
+  }
+}
+
 /// copyWith 的哨兵值：用于区分「未传参」与「显式传 null（清除覆盖）」
 const Object _unsetReaderValue = Object();
 
@@ -296,6 +352,9 @@ class AppSettings {
   /// PDF 阅读页面适配方式（整页 / 全宽）
   final PdfPageFitMode readerPdfFitMode;
 
+  /// 桌面窗口位置/尺寸/最大化状态（未保存过时为 null，按默认尺寸启动）
+  final WindowState? windowState;
+
   /// 设置版本号，用于未来数据迁移
   final int version;
 
@@ -310,6 +369,7 @@ class AppSettings {
     this.readerLineHeight,
     this.readerParagraphSpacing,
     this.readerPdfFitMode = PdfPageFitMode.contain,
+    this.windowState,
     this.version = 1,
   })  : aiSettings = aiSettings ?? AiSettings(),
         savedAiConfigs = savedAiConfigs ?? {},
@@ -327,6 +387,7 @@ class AppSettings {
     Object? readerLineHeight = _unsetReaderValue,
     Object? readerParagraphSpacing = _unsetReaderValue,
     PdfPageFitMode? readerPdfFitMode,
+    WindowState? windowState,
     int? version,
   }) {
     return AppSettings(
@@ -347,6 +408,7 @@ class AppSettings {
               ? this.readerParagraphSpacing
               : readerParagraphSpacing as double?,
       readerPdfFitMode: readerPdfFitMode ?? this.readerPdfFitMode,
+      windowState: windowState ?? this.windowState,
       version: version ?? this.version,
     );
   }
@@ -365,6 +427,7 @@ class AppSettings {
       'readerLineHeight': readerLineHeight,
       'readerParagraphSpacing': readerParagraphSpacing,
       'readerPdfFitMode': readerPdfFitMode.name,
+      'windowState': windowState?.toJson(),
       'version': version,
     };
   }
@@ -399,6 +462,7 @@ class AppSettings {
           _legacyOverride(json['readerParagraphSpacing'], 0.8),
       readerPdfFitMode:
           PdfPageFitMode.fromString(json['readerPdfFitMode'] as String?),
+      windowState: WindowState.fromJson(json['windowState']),
       version: json['version'] ?? 1,
     );
   }
