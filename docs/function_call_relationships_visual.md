@@ -182,7 +182,7 @@ flowchart TD
         ORIG_PDF --> PDFSYNC["页码变化 _onPdfPageChanged → _syncPdfChapter(标题/索引) + 防抖保存全书页码"]
         TAB_ORIG --> |"竖排"| ORIG_VERT["VerticalText(tategaki)"]
         TAB_ORIG --> |"分页(默认)"| ORIG_PAGE["PagedReadingView(纯视图) + PagedReaderController(页列表/当前页/过渡)"]
-        TAB_ORIG --> |"滚动"| ORIG_SCROLL["HtmlWidget(fwfh_core)"]
+        TAB_ORIG --> |"滚动"| ORIG_SCROLL["HtmlWidget(fwfh_core)<br/>SvgAwareWidgetFactory：SVG/错误兜底/列表标记右移 6px"]
         ORIG_PAGE --> BOOKPAGE["BookPaginator 全书后台分页(优先当前章→相邻章→前缀章) → 底部显示全书页码"]
         ORIG_PAGE --> INDICATOR["页码指示：全书页码就绪则 本章起始页+页内偏移 / 全书总页数，否则章节内页码"]
         TAB_ABBR["缩写Tab → _loadAbbreviation() → getChapterAbbreviation() 读缓存"]
@@ -589,6 +589,7 @@ erDiagram
 
 | 日期 | 更新内容 |
 |------|----------|
+| 2026-12-02 | 列表标记间距 — `SvgAwareWidgetFactory` 覆写 `buildListMarker`，给 `ul` 圆点 / `ol` 序号外层加 6px 右内边距（fwfh 默认标记与正文仅 5px），标记按外框宽度整体左移、正文起始位置不变；分页测量与真实渲染共用同一工厂，页内与滚动阅读一致；39 个相关用例通过 |
 | 2026-11-30 | 窗口状态并入 settings.json — 新增 `WindowState`（left/top/width/height/maximized）挂到 `AppSettings.windowState`，`SettingsService.saveWindowState()` 仅在退出时写盘一次；`initDesktopWindow()` 从设置恢复窗口（数据缺失/不可见按默认尺寸），删除 `window_state.json` 读写与 `_SavedWindowState`（旧文件不迁移）；507 个测试通过 |
 | 2026-11-30 | 视觉能力实测 + 扫描版 OCR — `AiSettings` 新增 `visionSupported`（随 `settings.json` 保存），`AIService.probeVisionSupport()` 用含「ZX81」的极小 PNG 发一次多模态请求实测：答对→true、答错或明确拒绝图片→false、网络异常→null 并退回 `visionByModelName`；`AiConfigScreen` 保存配置时按「服务商+模型+baseUrl」复用结论，同一组合只探测一次，`main.dart` 为旧配置补测；新增 `PdfOcrService`（文本层优先，否则 pdfrx 渲染 1600px PNG → 视觉模型，按页缓存 `ocr/page-XXXX.txt`，优先当前章节、整本进度回调、可取消）；`ChapterScreen` 在配置结论支持看图时对扫描版显示缩写/译文，先 OCR（进度提示）再生成缩写/译文；507 个测试通过 |
 | 2026-11-30 | 扫描版 PDF 显式标记 — `Book` 新增可空 `isScanned`（null=未检测，持久化到 `metadata.json`）；`BookFormatParser` 新增 `detectIsScanned()`：`PdfParser` 均匀采样最多 8 页文本层（平均每页非空白字符 < 10 判为扫描版，异常返回 null 不缓存），`EpubParser` 返回 null；`BookScreen._detectScannedIfNeeded()` 首次解析时检测并写回书籍 JSON，打开阅读前等待完成；`ChapterScreen` Tab 条件改为「AI 已配置且非扫描版」，扫描版隐藏缩写、译文 Tab，仅保留原文+目录；494 个测试通过 |

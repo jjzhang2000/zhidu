@@ -23,6 +23,28 @@ Widget? htmlErrorBuilder(
 /// 插图等）会解码失败，触发 fwfh 默认的 ❌ 占位。此工厂拦截 SVG data URI，改用
 /// flutter_svg 渲染，其余图片走 fwfh 默认逻辑。
 class SvgAwareWidgetFactory extends WidgetFactory {
+  /// 列表标记（圆点/序号）与正文之间的间距。
+  ///
+  /// fwfh 默认只在标记右侧留 5px（`_kGapVsMarker`），中文正文下标记几乎贴住
+  /// 首字。标记在布局时按其外框宽度整体左移，这里给标记补一段右内边距，
+  /// 不改变正文起始位置，只把标记向左推开。
+  static const double _listMarkerGap = 6;
+
+  @override
+  Widget? buildListMarker(
+    BuildTree tree,
+    InheritedProperties resolved,
+    String listStyleType,
+    int index,
+  ) {
+    final marker = super.buildListMarker(tree, resolved, listStyleType, index);
+    if (marker == null) return null;
+    return Padding(
+      padding: const EdgeInsets.only(right: _listMarkerGap),
+      child: marker,
+    );
+  }
+
   @override
   Widget? buildImageWidget(BuildTree tree, ImageSource src) {
     final url = src.url;
